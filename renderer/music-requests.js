@@ -1,7 +1,7 @@
 (function (root) {
     'use strict';
 
-    const HEARTBEAT_MS = 2500;
+    const SYNC_INTERVAL_MS = 2500;
     const ID = /^[A-Za-z0-9_-]{16,64}$/;
     const REVIEW = new Set(['new', 'preparing', 'attention', 'deferred']);
     const LIVE = new Set(['new', 'preparing', 'attention', 'deferred', 'queued', 'playing']);
@@ -525,7 +525,7 @@
             return entries;
         }
 
-        schedule(delay = HEARTHBEAT_MS) {
+        schedule(delay = SYNC_INTERVAL_MS) {
             clearTimeout(this.timer);
             if (this.state.linked) this.timer = setTimeout(() => void this.synchronize(), delay);
         }
@@ -545,7 +545,7 @@
                 if (element('musicRequestsInbox').open) this.message('requestsInboxMessage', reason.message, true);
             } finally {
                 this.syncing = false;
-                this.schedule(this.playback.length && this.state.connected ? 0 : HEARTHBEAT_MS);
+                this.schedule(this.playback.length && this.state.connected ? 0 : SYNC_INTERVAL_MS);
             }
         }
 

@@ -10,6 +10,7 @@ const path = require('node:path');
 const { RequestsStore } = require('../store.js');
 const { createRequestsServer } = require('../server.js');
 const { MusicRequestsClient } = require('../../music-requests-client.js');
+const { CASMusicRequests } = require('../../renderer/music-requests.js');
 
 const ORIGIN = 'https://music.example.test';
 
@@ -182,4 +183,25 @@ test('CAS records playback before delivery, and replay after a lost response doe
   await client.execute('sync', { eventId: event.id, queue: [], playback: [] });
   assert.equal((await guest('view')).current.no, 1);
   assert.equal(JSON.parse(await fs.readFile(path.join(directory, 'music-requests.json'), 'utf8')).outbox.length, 0);
+});
+
+test('renderer schedules another sync after the first response even with an empty playback buffer', async () => {
+  const renderer = Object.create(CASMusicRequests.prototype);
+  renderer.state = { event: { id: 'test-event' }, linked: true, connected: true };
+  renderer.playback = [];
+  renderer.queueSnapshot = () => [];
+  renderer.setState = state => { renderer.state = state; };
+  const delays = [];
+  renderer.schedule = delay => delays.push(delay);
+  let calls = 0;
+  renderer.call = async (action, input) => {
+    assert.equal(action, 'sync');
+    assert.equal(input.eventId, renderer.state.event.id);
+    calls++;
+    return { status: renderer.state, recorded: true };
+  };
+  await renderer.synchronize();
+  await renderer.synchronize();
+  assert.equal(calls, 2);
+  assert.deepEqual(delays, [2500, 2500]);
 });
