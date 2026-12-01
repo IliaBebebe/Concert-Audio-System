@@ -6,6 +6,7 @@ const { Worker } = require('node:worker_threads');
 const { OnlineMusic } = require(path.join(__dirname, 'online-music.js'));
 const { OnlineAccounts } = require(path.join(__dirname, 'online-accounts.js'));
 const { CASRemoteServer } = require(path.join(__dirname, 'remote-server.js'));
+const { MusicRequestsClient } = require(path.join(__dirname, 'music-requests-client.js'));
 const requestedProfile = app.commandLine?.getSwitchValue('user-data-dir');
 if (requestedProfile) app.setPath('userData', path.resolve(requestedProfile));
 
@@ -45,6 +46,21 @@ function getOnlineMusic() {
   return onlineMusic;
 }
 let remoteServer;
+let musicRequestsClient;
+function getMusicRequestsClient() {
+  if (!musicRequestsClient) {
+    let origin;
+    if (isDev && requestedProfile && !app.isPackaged) {
+      try {
+        const testOrigin = new URL(app.commandLine.getSwitchValue('music-requests-origin'));
+        if (testOrigin.protocol === 'http:' && testOrigin.hostname === '127.0.0.1' && testOrigin.port) origin = testOrigin.origin;
+      } catch { /* The public service is the default. */ }
+    }
+    musicRequestsClient = new MusicRequestsClient({ directory: app.getPath('userData'), safeStorage, origin });
+  }
+  return musicRequestsClient;
+}
+
 function getRemoteServer() {
   if (!remoteServer) {
     remoteServer = new CASRemoteServer({
@@ -598,6 +614,7 @@ async function createWindow() {
     clearTimeout(saveTimeout);
     if (mainWindow === window) {
       mainWindow = null;
+      musicRequestsClient?.detach();
     }
   });
   window.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedUrl) => {
@@ -1159,6 +1176,18 @@ ipcMain.handle('remote-server-status', async (event) => {
     return unauthorizedResponse();
   }
   return { success: true, status: getRemoteServer().getStatus() };
+});
+
+ipcMain.handle('music-requests', async (event, action, input) => {
+  if (!isTrustedSender(event, mainWindow) || event.senderFrame?.parent) return unauthorizedResponse();
+  if (typeof action !== 'string' || (input !== undefined && (!input || typeof input !== 'object' || Array.isArray(input)))) {
+    return { success: false, code: 'invalid_data' };
+  }
+  try {
+    return { success: true, data: await getMusicRequestsClient().execute(action, input) };
+  } catch (error) {
+    return { success: false, code: error.code || 'service_unavailable', status: getMusicRequestsClient().status() };
+  }
 });
 
 if (typeof ipcMain.on === 'function') {

@@ -2,9 +2,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const manifest = require('./online-tools.json');
-const resources = process.platform === 'win32' ? 'release/win-unpacked/resources'
+const resources = process.argv[2] || (process.platform === 'win32' ? 'release/win-unpacked/resources'
   : process.platform === 'darwin' ? 'release/mac-universal/Concert Audio System.app/Contents/Resources'
-  : 'release/linux-unpacked/resources';
+  : 'release/linux-unpacked/resources');
 const toolsRoot = path.resolve(resources, 'online-tools');
 const targets = process.platform === 'darwin' ? ['darwin-x64', 'darwin-arm64'] : [`${process.platform}-${process.arch}`];
 for (const target of targets) {

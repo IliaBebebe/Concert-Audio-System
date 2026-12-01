@@ -38,6 +38,7 @@ class CASPlaybackController {
             preserveCurrent = false,
             initialVolume = this.musicVolume,
             fadeInMs = 0,
+            requestTransitionOutcome = 'interrupted',
             onPlaybackStart,
             onPlaybackError
         } = options;
@@ -62,6 +63,7 @@ class CASPlaybackController {
         const isCurrentPlayer = () => this.musicPlayer === player && this.musicPlayerToken === playerToken;
         const discardFailedPlayer = (message) => {
             if (!isCurrentPlayer()) return;
+            this.app.musicRequests?.ended(playerToken, 'interrupted');
             this.musicPlayer = null;
             this.musicPlayerToken++;
             this.pendingMusicStart = false;
@@ -121,6 +123,7 @@ class CASPlaybackController {
                     }
                 }
                 fadeInApplied = true;
+                this.app.musicRequests?.started(track, playerToken, deckId, requestTransitionOutcome);
                 this.app.updateStatus(`Воспроизведение: ${this.app.getTrackTitle(track)}`);
                 this.app.startProgressTracking();
                 this.app.updateVuMeters();
@@ -129,6 +132,7 @@ class CASPlaybackController {
             },
             onpause: () => {
                 if (!isCurrentPlayer()) return;
+                this.app.musicRequests?.paused(playerToken);
                 this.pendingMusicStart = false;
                 this.isPaused = true;
                 this.app.stopProgressTracking(false);
@@ -137,6 +141,7 @@ class CASPlaybackController {
             },
             onstop: () => {
                 if (!isCurrentPlayer()) return;
+                this.app.musicRequests?.ended(playerToken, 'interrupted');
                 this.pendingMusicStart = false;
                 this.isPlaying = false;
                 this.isPaused = false;
@@ -225,6 +230,7 @@ class CASPlaybackController {
             return;
         }
 
+        this.app.musicRequests?.ended(playerToken, 'played');
         switch (this.playbackMode) {
             case 'sequential': {
                 const deckId = this.app.playingDeck || this.app.activeDeck;
@@ -362,6 +368,7 @@ class CASPlaybackController {
     stopMusic({ silent = false, cancelOnline = !silent } = {}) {
         if (cancelOnline) this.onlinePlayIntent = (this.onlinePlayIntent || 0) + 1;
         const player = this.musicPlayer;
+        this.app.musicRequests?.stopped();
         this.musicPlayer = null;
         this.musicPlayerDeck = null;
         this.musicPlayerTrack = null;

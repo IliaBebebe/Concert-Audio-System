@@ -15,6 +15,7 @@
     if (typeof window !== 'undefined') {
         window.addEventListener('beforeunload', () => {
             if (window.soundMixer) {
+                window.soundMixer.musicRequests?.dispose();
                 window.soundMixer.stopMusic();
                 window.soundMixer.stopAllEffects();
 

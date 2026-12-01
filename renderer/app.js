@@ -227,6 +227,10 @@ class TheatreSoundMixer {
         this.updateDeckUI();
         this.displayTracks();
         if (window.CASOnlinePanel) this.onlinePanel = new window.CASOnlinePanel(this);
+        if (window.CASMusicRequests && window.electronAPI.musicRequests) {
+            this.musicRequests = new window.CASMusicRequests(this);
+            await this.musicRequests.initialize();
+        }
         const initialTracks = [...new Set(['A', 'B'].flatMap(id => this.decks[id].tracks))];
         await Promise.all(initialTracks.flatMap(track => [
             this.loadTrackMetadata(track), this.loadTrackDuration(track)

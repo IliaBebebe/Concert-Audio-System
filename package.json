@@ -17,6 +17,7 @@
     "build:linux": "electron-builder --linux AppImage deb --x64 --publish never",
     "dev": "electron . --dev",
     "test": "node --test tests/*.test.js",
+    "test:requests": "node --experimental-sqlite --test music-requests/tests/*.test.js",
     "prepare:online": "node scripts/prepare-online-tools.js",
     "check:online": "node scripts/check-online-tools.js"
   },
@@ -60,6 +61,7 @@
       "assets/lucide.min.js",
       "assets/fontawesome/**/*",
       "online-music.js",
+      "music-requests-client.js",
       "online-accounts.js",
       "online-ui.js",
       "THIRD_PARTY_NOTICES.md",

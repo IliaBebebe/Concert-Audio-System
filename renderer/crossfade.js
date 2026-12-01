@@ -169,6 +169,7 @@ class CASCrossfadeController {
             initialVolume: fadeMs > 0 ? 0 : this.app.musicVolume,
             fadeInMs: fadeMs,
             deckId: targetDeckId,
+            requestTransitionOutcome: automatic ? 'played' : 'interrupted',
             onPlaybackStart: () => {
                 this.app.fadeOutAndUnloadMusicPlayer(outgoingPlayer, fadeMs);
             },

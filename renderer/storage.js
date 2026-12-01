@@ -30,7 +30,7 @@ class CASStorageController {
             clearTimeout(this._saveStoredDataTimeout);
             this._saveStoredDataTimeout = null;
         }
-        this.app._writeStoredData();
+        return this.app._writeStoredData();
     }
 
     _writeStoredData() {
@@ -62,14 +62,20 @@ class CASStorageController {
                     trackOrder: deck.tracks.map(track => track.path),
                     onlineTrackIds: deck.tracks.filter(track => track.onlineId).map(track => track.onlineId),
                     currentTrackPath: deck.tracks[deck.currentTrackIndex]?.path,
+                    currentRequestId: deck.tracks[deck.currentTrackIndex]?.guestRequest?.id,
+                    guestRequests: deck.tracks.flatMap((track, index) => track.guestRequest ? [{
+                        index, path: track.path, ...track.guestRequest
+                    }] : []),
                     filterQuery: deck.filterQuery
                 }];
             }))
         };
         try {
             localStorage.setItem('theatreSoundMixer', JSON.stringify(data));
+            return true;
         } catch (e) {
             CAS_LOGGER.warn('Ошибка сохранения в localStorage:', e);
+            return false;
         }
     }
 
@@ -194,10 +200,22 @@ class CASStorageController {
                         deck.customQueue = Boolean(saved.customQueue);
                         const ranks = new Map((Array.isArray(saved.trackOrder) ? saved.trackOrder : []).map((path, index) => [path, index]));
                         const tracksByPath = new Map(result.data.map(track => [track.path, track]));
+                        const guestRequests = new Map((Array.isArray(saved.guestRequests) ? saved.guestRequests : [])
+                            .filter(entry => entry && Number.isInteger(entry.index) && typeof entry.path === 'string' &&
+                                /^[A-Za-z0-9_-]{16}$/.test(entry.eventId || '') && /^[A-Za-z0-9_-]{16,64}$/.test(entry.id || ''))
+                            .map(entry => [entry.index, entry]));
                         deck.tracks = deck.customQueue && Array.isArray(saved.trackOrder)
-                            ? saved.trackOrder.map(file => tracksByPath.get(file)).filter(Boolean)
+                            ? saved.trackOrder.map((file, index) => {
+                                const track = tracksByPath.get(file);
+                                const entry = guestRequests.get(index);
+                                return track && entry?.path === file
+                                    ? { ...track, guestRequest: { id: entry.id, eventId: entry.eventId } } : track;
+                            }).filter(Boolean)
                             : result.data.sort((a, b) => (ranks.get(a.path) ?? Infinity) - (ranks.get(b.path) ?? Infinity));
-                        deck.currentTrackIndex = Math.max(0, deck.tracks.findIndex(track => track.path === saved.currentTrackPath));
+                        const requestIndex = saved.currentRequestId
+                            ? deck.tracks.findIndex(track => track.guestRequest?.id === saved.currentRequestId) : -1;
+                        deck.currentTrackIndex = requestIndex >= 0 ? requestIndex : Math.max(0,
+                            deck.tracks.findIndex(track => track.path === saved.currentTrackPath));
                         deck.filterQuery = typeof saved.filterQuery === 'string' ? saved.filterQuery : '';
                         if (typeof document !== 'undefined') {
                             const search = document.getElementById(`trackSearchInput${deckId}`);

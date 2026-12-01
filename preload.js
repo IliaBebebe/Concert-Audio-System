@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   toggleRemoteServer: (enable) => ipcRenderer.invoke('remote-server-toggle', Boolean(enable)),
   getRemoteServerStatus: () => ipcRenderer.invoke('remote-server-status'),
+  musicRequests: (action, input) => ipcRenderer.invoke('music-requests', action, input),
   pushRemoteState: (state) => ipcRenderer.send('remote-state-push', state),
   onRemoteCommand: (callback) => {
     if (typeof callback !== 'function') throw new Error('Ожидался обработчик команд пульта');
