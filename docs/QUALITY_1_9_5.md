@@ -1,4 +1,4 @@
-# Проверка CAS 1.9.4
+# Проверка CAS 1.9.5
 
 2 декабря 2026 года. Основа выпуска — тег `v1.9.3` (`41b1143`).
 
@@ -14,4 +14,10 @@
 - `npm test` — 186/186. `npm run test:requests` — 5/5. Версия в package.json, package-lock.json и окне «О программе» совпала. YAML релиза разобран, подтверждены нативные задания трёх платформ и имена четырёх пакетов.
 - На Windows прошли `prepare:online`, `check:online`, `build-win` и проверки содержимого. Проверены 42 файла приложения и нативные инструменты yt-dlp 2026.10.26, Deno 2.9.8 и FFmpeg 6.1.1.
 - Нативная проверка распакованного Windows-приложения прошла с изолированным профилем. Проверены запуск, настройки, обе деки, пэды, мобильный пульт, воспроизведение, восстановление и сохранение при закрытии.
-- Локальный NSIS-установщик имеет ProductVersion 1.9.4, размер 182 032 653 байта и статус Authenticode `NotSigned`. SHA-256 `7193969468e6216833b4dd7eedbb0dd7f7d2fce71a2d341c98dd757d122f1c6d`.
+- Локальный NSIS-установщик имеет ProductVersion 1.9.5, размер 182 032 709 байт и статус Authenticode `NotSigned`. SHA-256 `c33243601ef2d602bd0904207d1a2cfa101271671ec6b326c03dc08510ffad76`.
+
+## Подготовка Windows
+
+При сборке `v1.9.4` Windows PowerShell загрузил модуль архивов PowerShell 7. Модуль обратился к перегрузке `ExtractToDirectory`, которой нет в Windows PowerShell, и распаковка Deno остановилась. CAS 1.9.5 распаковывает закреплённый ZIP штатным Windows tar.exe после проверки SHA-256. [Журнал Windows CI 46839738478](https://github.com/IliaBebebe/Concert-Audio-System/actions/runs/46839738478/job/143316992009) · [Модули PowerShell](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_psmodulepath?view=powershell-5.1) · [Windows tar](https://learn.microsoft.com/en-us/windows/tar/)
+
+На Windows подготовка инструментов с пустым каталогом прошла. Deno успешно запустился, SHA-256 извлечённого файла совпал с файлом, который использует локальная сборка. Временный ZIP удалился после распаковки.

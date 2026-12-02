@@ -23,11 +23,14 @@ async function main() {
       if (asset.archive === 'zip') {
         const zip = path.join(folder, 'runtime.zip');
         await fs.writeFile(zip, bytes);
-        if (process.platform === 'win32') {
-          const literal = value => "'" + value.replace(/'/g, "''") + "'";
-          execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -LiteralPath ${literal(zip)} -DestinationPath ${literal(folder)} -Force`], { windowsHide: true });
-        } else execFileSync('unzip', ['-o', zip, '-d', folder]);
-        await fs.unlink(zip);
+        try {
+          if (process.platform === 'win32') {
+            const tar = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'tar.exe');
+            execFileSync(tar, ['-xf', zip, '-C', folder, asset.file], { windowsHide: true });
+          } else execFileSync('unzip', ['-o', zip, '-d', folder]);
+        } finally {
+          await fs.unlink(zip);
+        }
       } else await fs.writeFile(output, asset.archive === 'gz' ? zlib.gunzipSync(bytes) : bytes);
       await fs.chmod(output, 0o755);
       console.log(`Verified ${target}/${asset.file}`);
