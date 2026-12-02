@@ -503,12 +503,17 @@
                             <h3 id="requestsSettingsTitle">Заявки на треки</h3>
                             <p>Приём заявок гостей через music.rexcorp.space.</p>
                         </div>
+                        <label class="macos-switch" title="Включить или выключить заявки на треки">
+                            <input id="requestsEnabled" type="checkbox" role="switch" aria-labelledby="requestsSettingsTitle">
+                            <span class="macos-switch-track" aria-hidden="true"></span>
+                        </label>
                     </div>
-                    <div class="settings-card-content requests-stack">
-                        <label class="requests-check"><input id="requestsEnabled" type="checkbox"> Включить заявки на треки</label>
-                        <p id="requestsConnection" role="status">Функция выключена</p>
-                        <p id="requestsSettingsMessage" class="requests-feedback" role="status"></p>
+                    <div class="settings-card-content requests-settings-content">
                         <div id="requestsSettingsBody" class="requests-stack" hidden>
+                            <div class="requests-event-status">
+                                <strong id="requestsEventName" hidden></strong>
+                                <p id="requestsConnection" role="status"></p>
+                            </div>
                             <form id="requestsPairForm" class="requests-stack">
                                 <label for="requestsPairCode">Разовый код подключения CAS</label>
                                 <div class="requests-actions">
@@ -518,7 +523,7 @@
                             </form>
                             <div id="requestsPairedSettings" class="requests-stack" hidden>
                                 <div class="requests-actions" id="requestsRestoreActions" hidden>
-                                    <button type="button" id="requestsResume" class="toolbar-button" hidden>Подключить сохранённое мероприятие</button>
+                                    <button type="button" id="requestsResume" class="toolbar-button requests-primary" hidden>Подключить сохранённое мероприятие</button>
                                     <button type="button" id="requestsFindEvent" class="toolbar-button">Найти открытое мероприятие</button>
                                 </div>
                                 <form id="requestsEventForm" class="requests-stack">
@@ -533,11 +538,19 @@
                                         <label>Завершить автоматически<input id="requestsEndsAt" name="endsAt" type="datetime-local" required></label>
                                     </div>
                                     <p id="requestsModeHint" class="requests-muted">Один код в руки. Остаток сохраняется при смене сети и телефона.</p>
-                                    <label class="requests-check"><input name="allowText" type="checkbox"> Принимать названия треков вне каталога</label>
+                                    <div class="setting-row requests-option-row">
+                                        <div class="setting-info">
+                                            <label for="requestsAllowText"><strong>Треки вне каталога</strong></label>
+                                            <span id="requestsAllowTextHelp">Гости смогут указать название и исполнителя.</span>
+                                        </div>
+                                        <label class="macos-switch">
+                                            <input id="requestsAllowText" name="allowText" type="checkbox" role="switch" aria-describedby="requestsAllowTextHelp">
+                                            <span class="macos-switch-track" aria-hidden="true"></span>
+                                        </label>
+                                    </div>
                                     <button type="submit" class="toolbar-button">Создать мероприятие</button>
                                 </form>
                                 <div id="requestsEventControls" class="requests-stack" hidden>
-                                    <strong id="requestsEventName"></strong>
                                     <div class="requests-fields">
                                         <label>Дека для заявок<select id="requestsTargetDeck"><option value="A">Дека A</option><option value="B">Дека B</option></select></label>
                                         <label>Каталог для гостей<select id="requestsCatalogueSource">
@@ -559,16 +572,41 @@
                                 </div>
                             </div>
                         </div>
+                        <p id="requestsSettingsMessage" class="requests-feedback" role="status"></p>
                         <details class="requests-instructions">
-                            <summary>Инструкция для оператора</summary>
+                            <summary>
+                                <i data-lucide="chevron-right" aria-hidden="true"></i>
+                                <span>Инструкция для оператора</span>
+                            </summary>
                             <ol>
-                                <li>Включите заявки и введите разовый код подключения, который выдаёт администратор.</li>
-                                <li>Создайте мероприятие, выберите лимит, деку и каталог. Загрузите фонограммы в подготовительную деку, просмотрите каталог гостей и опубликуйте его.</li>
-                                <li>Для строгого лимита выпустите коды на одну или две песни, распечатайте и выдайте по одному в руки. По браузеру каждый профиль получает свой лимит. При выборе IP гости с общим адресом делят лимит.</li>
-                                <li>Откройте приём и покажите общий QR. Проверьте отправку, позицию и «Сейчас играет» с телефона через мобильный интернет. Для репетиции используйте отдельное мероприятие.</li>
-                                <li>Откройте «Заявки» в панели CAS. Добавьте запись в деку или отклоните. Если запись недоступна, можно вернуть гостю право. Для текстовой заявки выберите нужную версию.</li>
-                                <li>Если CAS потерял связь, сайт приостановит приём. После перезапуска подключите сохранённое мероприятие, дождитесь синхронизации и откройте приём. Потерянный код можно перевыпустить с прежним остатком.</li>
-                                <li>В конце поставьте приём на паузу, разберите остаток и завершите мероприятие. Для следующего вечера создайте новое.</li>
+                                <li>
+                                    <strong>Подключите CAS</strong>
+                                    <p>Включите заявки и введите разовый код подключения от администратора.</p>
+                                </li>
+                                <li>
+                                    <strong>Подготовьте мероприятие и каталог</strong>
+                                    <p>Создайте мероприятие, задайте лимит и выберите деку. Загрузите музыку, проверьте подборку через «Предпросмотр каталога» и опубликуйте её.</p>
+                                </li>
+                                <li>
+                                    <strong>Настройте доступ гостей</strong>
+                                    <p>В «Управлении кодами» выпустите и распечатайте карточки на одну или две песни. Выдавайте по одной в руки. Лимит по браузеру действует на профиль гостя. Лимит по IP общий для гостей с одним внешним адресом.</p>
+                                </li>
+                                <li>
+                                    <strong>Откройте приём и покажите QR</strong>
+                                    <p>На отдельной репетиции проверьте с телефона через мобильный интернет отправку заявки, её место в очереди и статус «Сейчас играет».</p>
+                                </li>
+                                <li>
+                                    <strong>Разбирайте входящие</strong>
+                                    <p>Откройте «Заявки» на панели CAS. Добавьте запись в деку или отклоните её. Для заявки вне каталога подберите нужную версию. Если запись недоступна, верните право на заявку.</p>
+                                </li>
+                                <li>
+                                    <strong>Восстановите приём после сбоя</strong>
+                                    <p>При потере связи сайт приостановит приём. Подключите сохранённое мероприятие, дождитесь синхронизации и откройте приём. Потерянный код можно перевыпустить с прежним остатком.</p>
+                                </li>
+                                <li>
+                                    <strong>Завершите мероприятие</strong>
+                                    <p>Поставьте приём на паузу, разберите остаток и завершите мероприятие. Для следующего вечера создайте новое.</p>
+                                </li>
                             </ol>
                         </details>
                     </div>
@@ -913,7 +951,7 @@
             <div class="about-dialog-header">
                 <img src="assets/cas-logo-transparent.png" alt="CAS" class="about-logo" draggable="false">
                 <h2 id="aboutDialogTitle">Concert Audio System</h2>
-                <span class="about-version">Версия 1.9.3</span>
+                <span class="about-version">Версия 1.9.4</span>
             </div>
             <p class="about-desc">Профессиональный звуковой микшер для театральных постановок и концертов.</p>
             <div class="about-meta">

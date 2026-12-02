@@ -241,7 +241,9 @@
             element('requestsTargetDeck').value = targetDeck || 'B';
             element('requestsOpen').hidden = event?.state === 'open';
             element('requestsPause').hidden = event?.state !== 'open';
-            setText(element('requestsEventName'), event?.title || '');
+            const eventName = element('requestsEventName');
+            eventName.hidden = !(paired && active);
+            setText(eventName, event?.title || '');
             setText(element('requestsCatalogueCount'), `Опубликовано треков: ${catalogueCount || 0}`);
             const status = !enabled ? 'Функция выключена' : !paired ? 'Требуется подключение CAS' : !linked
                 ? (active ? 'Мероприятие ожидает подключения' : 'CAS подключён. Создайте мероприятие.') : !connected

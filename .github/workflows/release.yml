@@ -43,6 +43,8 @@ jobs:
       - name: Check release version
         run: node -e "if (process.env.GITHUB_REF_NAME !== 'v' + require('./package.json').version) throw new Error('Tag and package version differ')"
       - run: npm test
+      - name: Test guest music requests
+        run: npm run test:requests
       - name: Prepare verified online music tools
         run: npm run prepare:online
       - name: Check native online music tools
