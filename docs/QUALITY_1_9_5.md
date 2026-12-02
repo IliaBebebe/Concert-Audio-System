@@ -21,3 +21,24 @@
 При сборке `v1.9.4` Windows PowerShell загрузил модуль архивов PowerShell 7. Модуль обратился к перегрузке `ExtractToDirectory`, которой нет в Windows PowerShell, и распаковка Deno остановилась. CAS 1.9.5 распаковывает закреплённый ZIP штатным Windows tar.exe после проверки SHA-256. [Журнал Windows CI 46839738478](https://github.com/IliaBebebe/Concert-Audio-System/actions/runs/46839738478/job/143316992009) · [Модули PowerShell](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_psmodulepath?view=powershell-5.1) · [Windows tar](https://learn.microsoft.com/en-us/windows/tar/)
 
 На Windows подготовка инструментов с пустым каталогом прошла. Deno успешно запустился, SHA-256 извлечённого файла совпал с файлом, который использует локальная сборка. Временный ZIP удалился после распаковки.
+
+## Публикация 2 декабря 2026 года
+
+Тег `v1.9.5` указывает на `120d1a318b98236e14d358a01a1943869b12eff4`. На Windows, macOS и Linux прошли тесты CAS и заявок, проверка содержимого пакетов и штатный запуск приложения с воспроизведением. Проверка macOS подтвердила архитектуры Intel и Apple Silicon, проверка Debian подтвердила `amd64`. [GitHub Actions](https://github.com/IliaBebebe/Concert-Audio-System/actions/runs/46841192199)
+
+Описание и четыре пакета проверены в черновике, затем выпуск опубликован как стабильный и отмечен как Latest. Все восемь URL скачивания для тега и Latest вернули HTTP 200 после перенаправлений. [Релиз CAS 1.9.5](https://github.com/IliaBebebe/Concert-Audio-System/releases/tag/v1.9.5)
+
+| Пакет | Размер, байт | SHA-256 из метаданных GitHub |
+| --- | ---: | --- |
+| `Concert-Audio-System-Setup.exe` | 182 032 734 | `5b3bf24a051ba3a1e6c621c916ee6ef40483db22b8f3f9e5f7ee6563f581699b` |
+| `Concert-Audio-System-macOS.dmg` | 426 051 786 | `bf67ca31d4f9bf11c81a6e1f450b864f02cf839081ad40f492261a95f2e84eb8` |
+| `Concert-Audio-System-linux.AppImage` | 246 524 144 | `e76e8fe3478e96129b32b099f68a711b3099f2130817c65f9bfef600d0d05136` |
+| `Concert-Audio-System-linux.deb` | 202 952 672 | `002147ce4d9e0089700287ca4d55aac94ce50ea3a610e2cd5dcc9ebc0cfa1a64` |
+
+Установщик Windows из CI скачан из черновика. Размер и SHA-256 совпали с метаданными, ProductVersion — 1.9.5, статус Authenticode — `NotSigned`.
+
+## Публичные страницы
+
+- На сайте CAS развёрнут коммит `4b55bc946c3cb657e0103390aac393b763a8a92f`. Страница и иконка вернули HTTP 200. На ширине 1440, 768 и 375 пикселей видны все четыре ссылки, клавиша Tab переводит фокус между ссылками. При блокировке GitHub API сайт показал версию 1.9.5 и все четыре ссылки. Тесты сайта прошли 7/7. [Сайт CAS](https://cas.rexcorp.space/)
+- Сервис заявок ответил `{"status":"ok"}`. Проверка сценария с QR проводилась на тестовом мероприятии с изолированным профилем CAS. [Сервис заявок](https://music.rexcorp.space/)
+- README в `main` обновлён отдельным коммитом. [Изменение README](https://github.com/IliaBebebe/Concert-Audio-System/commit/b73028056ad72a4c24e877040e6170e29829234a)
