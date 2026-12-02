@@ -42,7 +42,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('window-visibility', listener);
     return () => ipcRenderer.removeListener('window-visibility', listener);
   },
-  searchOnline: (query, source = 'all') => ipcRenderer.invoke('online-search', { query, source }),
+  searchOnline: (query, source = 'all', independent = false) => ipcRenderer.invoke('online-search', { query, source, independent }),
   manageOnlineAccounts: request => ipcRenderer.invoke('online-accounts', request),
   getOnlineAccountsStatus: () => ipcRenderer.invoke('online-accounts-status'),
   openOnlineAccountsHelp: topic => ipcRenderer.invoke('online-accounts-help', topic),

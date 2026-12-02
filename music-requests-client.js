@@ -2,12 +2,13 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { randomBytes, randomUUID } = require('node:crypto');
 const { QRCode } = require('./qr-generator.js');
 
 const ORIGIN = 'https://music.rexcorp.space';
 const EVENT_ID = /^[A-Za-z0-9_-]{16}$/;
 const ID = /^[A-Za-z0-9_-]{16,64}$/;
+const CREDENTIAL = /^(?:cas_)?[A-Za-z0-9_-]{32}$/;
 const MAX_CATALOGUE = 2_000;
 const PLAYBACK_BATCH_SIZE = 250;
 
@@ -73,7 +74,7 @@ class MusicRequestsClient {
       const encrypted = await fs.readFile(this.credentialFile);
       if (await this.canEncrypt()) {
         const { result } = await this.safeStorage.decryptStringAsync(encrypted);
-        if (/^[A-Za-z0-9_-]{32}$/.test(result)) {
+        if (CREDENTIAL.test(result)) {
           this.credential = result;
           this.credentialSaved = true;
         }
@@ -96,7 +97,7 @@ class MusicRequestsClient {
   status() {
     const event = this.state.event;
     return {
-      enabled: this.state.enabled, paired: Boolean(this.credential), credentialSaved: this.credentialSaved,
+      enabled: this.state.enabled, hasCredential: Boolean(this.credential), credentialSaved: this.credentialSaved,
       targetDeck: this.state.targetDeck, linked: Boolean(this.lease), connected: this.connected,
       event, requests: this.requests, origin: this.origin,
       catalogueCount: this.state.references.filter(ref => ref.published).length,
@@ -119,10 +120,9 @@ class MusicRequestsClient {
     return result;
   }
 
-  async request(route, { method = 'POST', payload, authenticated = true, lease = false } = {}) {
-    if (authenticated && !this.credential) throw clientError('operator_auth');
-    const headers = { Accept: 'application/json' };
-    if (authenticated) headers.Authorization = `Bearer ${this.credential}`;
+  async request(route, { method = 'POST', payload, lease = false } = {}) {
+    if (!this.credential) throw clientError('operator_auth');
+    const headers = { Accept: 'application/json', Authorization: `Bearer ${this.credential}` };
     if (lease) headers['X-CAS-Lease'] = this.lease;
     if (method === 'POST') headers['Content-Type'] = 'application/json';
     let response;
@@ -143,7 +143,7 @@ class MusicRequestsClient {
     this.connected = response.status < 500;
     if (!response.ok) {
       if (data.error === 'lease_changed') this.lease = null;
-      if (response.status === 401 && authenticated) {
+      if (response.status === 401) {
         this.lease = null;
         this.credential = null;
         this.credentialSaved = false;
@@ -160,20 +160,17 @@ class MusicRequestsClient {
     return this.request(`events/${eventId}/${route}`, { method, payload, lease: true });
   }
 
-  async pair(code) {
-    const { credential } = await this.request('pair', { authenticated: false, payload: { code: clean(code, 48) } });
-    if (!/^[A-Za-z0-9_-]{32}$/.test(credential || '')) throw clientError('service_unavailable');
-    this.credential = credential;
-    this.credentialSaved = false;
+  async prepareCredential() {
+    if (this.credential) return;
+    const credential = `cas_${randomBytes(24).toString('base64url')}`;
+    // Keep the same key if the event was created but the response is lost.
     try {
       if (await this.canEncrypt()) {
         await writeAtomic(this.credentialFile, await this.safeStorage.encryptStringAsync(credential));
         this.credentialSaved = true;
       }
-    } catch { /* The pairing is usable in memory if the system keychain is unavailable. */ }
-    this.lease = null;
-    this.requests = [];
-    return this.status();
+    } catch { throw clientError('credential_write'); }
+    this.credential = credential;
   }
 
   async connectEvent(result) {
@@ -276,7 +273,6 @@ class MusicRequestsClient {
     }
     if (!this.state.enabled) throw clientError('feature_disabled');
     switch (action) {
-      case 'pair': return this.pair(input.code);
       case 'list': {
         const result = await this.request('events', { method: 'GET' });
         if (!this.lease && this.state.event) {
@@ -292,10 +288,13 @@ class MusicRequestsClient {
         await this.setState({ ...this.state, targetDeck: input.deck });
         return this.status();
       }
-      case 'create': return this.connectEvent(await this.request('events', { payload: {
-        title: clean(input.title, 100), mode: input.mode, quota: input.quota, endsAt: input.endsAt,
-        allowText: input.allowText, maxPending: input.maxPending
-      } }));
+      case 'create': {
+        await this.prepareCredential();
+        return this.connectEvent(await this.request('events', { payload: {
+          title: clean(input.title, 100), mode: input.mode, quota: input.quota, endsAt: input.endsAt,
+          allowText: true, showNowPlaying: input.showNowPlaying, maxPending: input.maxPending
+        } }));
+      }
       case 'attach': {
         if (!EVENT_ID.test(input.id || '')) throw clientError('invalid_data');
         try { return await this.connectEvent(await this.request(`events/${input.id}/attach`)); }
@@ -307,6 +306,11 @@ class MusicRequestsClient {
         }
       }
       case 'control': return this.control(input.action);
+      case 'display': {
+        const { event } = await this.eventRequest('display', { showNowPlaying: input.showNowPlaying });
+        await this.setState({ ...this.state, event });
+        return this.status();
+      }
       case 'catalogue': return this.publishCatalogue(input.tracks);
       case 'codes': return this.eventRequest('codes', undefined, 'GET');
       case 'issue-codes': return this.eventRequest('issue-codes', { count: input.count, quota: input.quota });

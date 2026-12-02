@@ -3,12 +3,11 @@
 
     const SYNC_INTERVAL_MS = 2500;
     const ID = /^[A-Za-z0-9_-]{16,64}$/;
-    const REVIEW = new Set(['new', 'preparing', 'attention', 'deferred']);
+    const REVIEW = new Set(['new', 'preparing', 'attention']);
     const LIVE = new Set(['new', 'preparing', 'attention', 'deferred', 'queued', 'playing']);
-    const STATES = { new: 'Новая', preparing: 'Подготовка', attention: 'Требует внимания', deferred: 'Отложена' };
     const ERRORS = {
-        invalid_pairing: 'Код подключения недействителен или уже использован.',
-        operator_auth: 'Подключите CAS разовым кодом оператора.',
+        operator_auth: 'Мероприятие недоступно из этого профиля CAS. Создайте новое мероприятие.',
+        credential_write: 'CAS не смог сохранить подключение. Проверьте доступ к профилю и повторите действие.',
         unreachable: 'Сайт недоступен. Проверьте подключение к интернету.',
         service_unavailable: 'Сервис заявок временно недоступен.',
         resume_required: 'Подключите мероприятие в настройках CAS.',
@@ -17,11 +16,9 @@
         event_changed: 'Мероприятие изменилось. Повторите действие.',
         event_missing: 'Мероприятие недоступно.',
         feature_disabled: 'Включите заявки в настройках CAS.',
-        empty_catalogue: 'Опубликуйте каталог или создайте мероприятие с заявками вне каталога.',
         invalid_data: 'Проверьте параметры. Время завершения должно быть в пределах двух суток.',
-        catalogue_size: 'В каталог можно опубликовать до 2 000 записей. Выберите меньшую подборку.',
         closed: 'Мероприятие завершено.',
-        track_unavailable: 'Файл недоступен. Выберите другую запись или верните заявку гостю.',
+        track_unavailable: 'Запись не найдена. Добавьте её в медиатеку CAS или отклоните заявку.',
         duplicate: 'Эта запись уже стоит в очереди по другой заявке.',
         target_changed: 'Подборка целевой деки изменилась. Выберите деку и повторите добавление.',
         storage_failed: 'CAS не смог сохранить очередь. Проверьте доступ к профилю и повторите добавление.',
@@ -39,6 +36,25 @@
     const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
     const clean = (text, max) => String(text ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, max);
 
+
+    const comparable = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/ё/g, 'е')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+    function trackMatches(track, request, allowUnknownArtist = false) {
+        const requestedTitle = comparable(request.title);
+        const requestedArtist = comparable(request.artist);
+        const artist = comparable(track.artist);
+        const names = [track.title, track.name].filter(Boolean).map(name => comparable(
+            String(name).replace(/\s*[\[(]official(?: music)? (?:audio|video)[\])]\s*$/i, '')
+        ));
+        if (!requestedTitle) return false;
+        if (!requestedArtist) return names.some(title => title === requestedTitle ||
+            (artist && (artist + ' ' + title === requestedTitle || title + ' ' + artist === requestedTitle)));
+        if (names.includes(requestedArtist + ' ' + requestedTitle) || names.includes(requestedTitle + ' ' + requestedArtist)) return true;
+        const unknownArtist = !artist || artist === 'неизвестный исполнитель';
+        return names.includes(requestedTitle) && (artist === requestedArtist || (allowUnknownArtist && unknownArtist));
+    }
+
     class CASMusicRequests {
         constructor(app) {
             this.app = app;
@@ -49,8 +65,7 @@
             this.finished = new Set();
             this.busyRequests = new Set();
             this.recentCodes = new Map();
-            this.preview = [];
-            this.matchResultsVersion = 0;
+            this.onlineLookup = Promise.resolve();
             this.timer = null;
         }
 
@@ -94,7 +109,7 @@
             const form = (id, messageId, work) => element(id).addEventListener('submit', event => {
                 event.preventDefault();
                 const formData = new FormData(event.currentTarget);
-                void this.run(event.submitter, messageId, () => work(formData, event.submitter));
+                void this.run(event.submitter, messageId, () => work(formData));
             });
             element('requestsEnabled').addEventListener('change', event => {
                 const enabled = event.currentTarget.checked;
@@ -104,40 +119,34 @@
                     if (state.pausePending) this.message('requestsSettingsMessage', 'Сайт приостановит приём после истечения связи с CAS.');
                 });
             });
-            form('requestsPairForm', 'requestsSettingsMessage', async fields => {
-                this.setState(await this.call('pair', { code: fields.get('code').trim() }));
-                element('requestsPairForm').reset();
-                this.message('requestsSettingsMessage', this.state.credentialSaved
-                    ? 'CAS подключён.' : 'CAS подключён на время сеанса. Системное хранилище ключей недоступно.');
-            });
             element('requestsMode').addEventListener('change', event => setText(element('requestsModeHint'), MODE_HINT[event.target.value]));
             form('requestsEventForm', 'requestsSettingsMessage', async fields => {
                 const payload = { title: fields.get('title'), mode: fields.get('mode'), quota: Number(fields.get('quota')),
                     endsAt: new Date(fields.get('endsAt')).valueOf(), maxPending: Number(fields.get('maxPending')),
-                    allowText: fields.get('allowText') === 'on' };
+                    showNowPlaying: fields.get('showNowPlaying') === 'on' };
                 if (!payload.title.trim() || !Number.isFinite(payload.endsAt)) throw error('invalid_data');
                 this.setState(await this.call('create', payload));
                 element('requestsCodeQuota').value = String(payload.quota);
-                this.message('requestsSettingsMessage', 'Мероприятие создано. Подготовьте каталог и откройте приём.');
+                this.message('requestsSettingsMessage', this.state.credentialSaved
+                    ? 'Мероприятие создано. Откройте приём заявок.'
+                    : 'Мероприятие создано. Системное хранилище ключей недоступно. Чтобы сохранить доступ к мероприятию, держите CAS открытым.');
             });
             settings('requestsResume', () => this.attach(this.state.event.id));
             settings('requestsFindEvent', async () => {
                 const { events, status } = await this.call('list');
                 this.setState(status);
                 const event = events.find(item => item.state !== 'closed');
-                if (!event) { this.message('requestsSettingsMessage', 'Открытых мероприятий нет.'); return; }
+                if (!event) { this.message('requestsSettingsMessage', 'У этого CAS нет активного мероприятия.'); return; }
                 await this.attach(event.id);
             });
             element('requestsTargetDeck').addEventListener('change', event => {
                 const deck = event.currentTarget.value;
-                void this.run(event.currentTarget, 'requestsSettingsMessage', async () => this.setState(await this.call('target', { deck })));
+                void this.run(event.currentTarget, 'requestsInboxMessage', async () => this.setState(await this.call('target', { deck })));
             });
-            settings('requestsPreview', () => this.previewCatalogue());
-            settings('requestsPublish', async () => {
-                const result = await this.call('catalogue', { tracks: this.preview });
-                this.setState(result.status);
-                element('requestsCatalogueDialog').close();
-                this.message('requestsSettingsMessage', `Опубликовано треков: ${result.count}.`);
+            element('requestsShowPlaying').addEventListener('change', event => {
+                const showNowPlaying = event.currentTarget.checked;
+                void this.run(event.currentTarget, 'requestsSettingsMessage', async () =>
+                    this.setState(await this.call('display', { showNowPlaying })));
             });
             settings('requestsOpen', () => this.control('open'));
             settings('requestsPause', () => this.control('pause'));
@@ -176,14 +185,6 @@
             element('requestsCopyCodes').addEventListener('click', () => void this.copy(
                 [...this.recentCodes.values()].map(item => `№${item.no}\t${item.code}`).join('\n'), 'requestsCodesMessage'));
             element('requestsPrintCodes').addEventListener('click', () => window.print());
-            element('openMusicRequests').addEventListener('click', () => {
-                this.renderInbox(true);
-                element('musicRequestsInbox').showModal();
-                this.schedule(0);
-            });
-            element('musicRequestsInbox').addEventListener('close', () => this.closeMatch());
-            element('requestsMatchCancel').addEventListener('click', () => this.closeMatch());
-            form('requestsMatchForm', 'requestsMatchMessage', (_fields, button) => this.findMatches(button?.value || 'local'));
         }
 
         async copy(text, messageId, input) {
@@ -197,7 +198,7 @@
         }
 
         async attach(id) {
-                this.setState(await this.call('attach', { id }));
+            this.setState(await this.call('attach', { id }));
             this.message('requestsSettingsMessage', 'Подключено. Проверьте входящие и откройте приём.');
         }
 
@@ -227,54 +228,29 @@
         }
 
         renderSettings() {
-            const { event, linked, connected, enabled, paired, targetDeck, catalogueCount } = this.state;
+            const { event, linked, connected, enabled, hasCredential, targetDeck } = this.state;
             const active = Boolean(event && event.state !== 'closed');
+            const canResume = active && Boolean(hasCredential);
             element('requestsEnabled').checked = Boolean(enabled);
             element('requestsSettingsBody').hidden = !enabled;
-            element('requestsPairForm').hidden = Boolean(paired);
-            element('requestsPairedSettings').hidden = !paired;
-            element('requestsRestoreActions').hidden = Boolean(linked);
-            element('requestsResume').hidden = !active;
-            element('requestsEventForm').hidden = Boolean(active || linked);
+            element('requestsRestoreActions').hidden = !hasCredential || linked;
+            element('requestsResume').hidden = !canResume;
+            element('requestsEventForm').hidden = canResume || Boolean(linked);
             element('requestsEventControls').hidden = !(active && linked);
             element('requestsCodes').hidden = event?.mode !== 'code';
             element('requestsTargetDeck').value = targetDeck || 'B';
+            element('requestsShowPlaying').checked = event?.showNowPlaying !== false;
             element('requestsOpen').hidden = event?.state === 'open';
             element('requestsPause').hidden = event?.state !== 'open';
             const eventName = element('requestsEventName');
-            eventName.hidden = !(paired && active);
+            eventName.hidden = !canResume;
             setText(eventName, event?.title || '');
-            setText(element('requestsCatalogueCount'), `Опубликовано треков: ${catalogueCount || 0}`);
-            const status = !enabled ? 'Функция выключена' : !paired ? 'Требуется подключение CAS' : !linked
-                ? (active ? 'Мероприятие ожидает подключения' : 'CAS подключён. Создайте мероприятие.') : !connected
+            const status = !enabled ? 'Функция выключена' : !linked
+                ? (canResume ? 'Мероприятие ожидает подключения' : 'Новое мероприятие') : !connected
                     ? 'Нет связи с сайтом' : ({ open: 'Приём открыт', paused: 'Приём на паузе', draft: 'Черновик мероприятия' }[event.state]);
             setText(element('requestsConnection'), status);
             if (event?.lastSeen) element('requestsConnection').title = `Последний обмен в ${new Date(event.lastSeen).toLocaleTimeString('ru-RU')}`;
-            const count = this.state.requests.filter(row => row.status === 'new' || row.status === 'attention').length;
-            const inbox = element('openMusicRequests');
-            inbox.hidden = !enabled || !linked;
-            setText(inbox, count ? `Заявки (${count})` : 'Заявки');
-        }
-
-        async previewCatalogue() {
-            const selection = element('requestsCatalogueSource').value;
-            let tracks;
-            if (selection === 'saved') {
-                const library = await this.api.getOnlineLibrary();
-                if (!library.success) throw error('track_unavailable');
-                tracks = library.data;
-            } else tracks = selection === 'both' ? [...this.app.decks.A.tracks, ...this.app.decks.B.tracks] : this.app.decks[selection].tracks;
-            this.preview = [...new Map(tracks.filter(track => track?.path).map(track => [track.path, {
-                path: track.path, title: clean(this.app.getTrackTitle(track), 160) || 'Без названия', artist: clean(track.artist, 120)
-            }])).values()];
-            if (this.preview.length > 2000) throw error('catalogue_size');
-            setText(element('requestsPreviewCount'), `Треков в подборке: ${this.preview.length}. Гости увидят эти названия и исполнителей.`);
-            element('requestsPreviewList').replaceChildren(...this.preview.map(track => {
-                const li = document.createElement('li');
-                li.textContent = track.artist ? `${track.artist} — ${track.title}` : track.title;
-                return li;
-            }));
-            element('requestsCatalogueDialog').showModal();
+            element('musicRequestsInbox').hidden = !enabled || !linked;
         }
 
         button(label, work, key) {
@@ -319,138 +295,119 @@
             }));
         }
 
-        renderInbox(force = false) {
+        renderInbox() {
             const list = element('requestsInboxList');
-            const rows = this.state.requests.filter(row => REVIEW.has(row.status));
-            const key = JSON.stringify([rows, [...this.busyRequests], this.state.targetDeck]);
-            if (!force && key === this.inboxKey) return;
+            const localQueue = new Set(Object.values(this.app.decks).flatMap(deck => deck.tracks)
+                .filter(track => track.guestRequest?.eventId === this.state.event?.id && track.guestRequest)
+                .map(track => track.guestRequest.id));
+            const rows = this.state.requests.filter(row => REVIEW.has(row.status) &&
+                !localQueue.has(row.id) && !this.finished.has(row.id));
+            const key = JSON.stringify([rows, [...this.busyRequests]]);
+            if (key === this.inboxKey) return;
             this.inboxKey = key;
-            const focused = list.contains(document.activeElement) ? document.activeElement.dataset.requestAction : null;
+            const focus = list.contains(document.activeElement) ? document.activeElement.dataset.requestAction : null;
             list.replaceChildren(...rows.map(request => this.requestRow(request)));
             element('requestsInboxEmpty').hidden = rows.length > 0;
-            if (focused) [...list.querySelectorAll('button')].find(button => button.dataset.requestAction === focused)?.focus();
+            if (focus) {
+                const buttons = [...list.querySelectorAll('button')];
+                (buttons.find(button => button.dataset.requestAction === focus) || buttons[0] || element('requestsTargetDeck')).focus();
+            }
         }
 
         requestRow(request) {
             const row = document.createElement('li');
-            const label = document.createElement('strong');
-            label.textContent = `№${request.no} · ${request.title}${request.artist ? ` — ${request.artist}` : ''}`;
-            const status = document.createElement('span');
-            status.className = 'requests-muted';
-            status.textContent = request.status === 'preparing' && !this.busyRequests.has(request.id)
-                ? 'Подготовка прервана. Можно повторить.' : STATES[request.status];
-            const actions = document.createElement('div');
-            actions.className = 'requests-actions';
-            const deck = document.createElement('select');
-            deck.setAttribute('aria-label', `Дека для заявки №${request.no}`);
-            deck.append(new Option('Дека A', 'A'), new Option('Дека B', 'B'));
-            deck.value = this.state.targetDeck;
-            const reason = document.createElement('select');
-            reason.setAttribute('aria-label', `Причина отказа по заявке №${request.no}`);
-            reason.append(new Option('Решение оператора', 'program'), new Option('Запись недоступна', 'unavailable'),
-                new Option('Трек уже заказан', 'duplicate'));
-            const add = this.button('В очередь', () => void this.addRequest(request, null, deck.value), `${request.id}-add`);
-            const find = this.button('Выбрать запись', () => this.openMatch(request, deck.value), `${request.id}-find`);
-            const reject = this.button('Отклонить', () => void this.reject(request, false, reason.value), `${request.id}-reject`);
-            const refund = this.button('Отклонить и вернуть', () => void this.reject(request, true, reason.value), `${request.id}-refund`);
-            if (request.status !== 'deferred') {
-                actions.append(deck);
-                if (request.trackId) actions.append(add);
-                actions.append(find);
+            const label = document.createElement('div');
+            label.className = 'requests-inbox-track';
+            const title = document.createElement('strong');
+            title.textContent = request.title;
+            label.append(title);
+            if (request.artist) {
+                const artist = document.createElement('span');
+                artist.textContent = request.artist;
+                label.append(artist);
             }
-            actions.append(reason, reject, refund);
-            for (const button of actions.children) button.disabled = this.busyRequests.has(request.id);
-            row.append(label, status, actions);
+
+            const actions = document.createElement('div');
+            actions.className = 'requests-inbox-actions';
+            const buttons = [
+                ['✓', 'Добавить в очередь', 'accept', () => void this.addRequest(request)],
+                ['×', 'Отклонить', 'reject', () => void this.reject(request)]
+            ];
+            for (const [symbol, description, action, work] of buttons) {
+                const button = this.button(symbol, work, request.id + '-' + action);
+                button.classList.add('requests-inbox-action', 'requests-inbox-' + action);
+                button.title = description;
+                button.setAttribute('aria-label', description + ' «' + request.title + '»');
+                if (this.busyRequests.has(request.id)) button.setAttribute('aria-disabled', 'true');
+                actions.append(button);
+            }
+            row.append(label, actions);
             return row;
         }
 
-        async reject(request, refund, reasonCode) {
-            if (this.busyRequests.has(request.id)) return;
-            if (request.status === 'deferred' && !window.confirm(`Снять заявку №${request.no}? Трек останется обычной строкой деки.`)) return;
+        async reject(request) {
+            if (this.busyRequests.has(request.id) || this.finished.has(request.id)) return;
             this.busyRequests.add(request.id);
             this.renderInbox();
             try {
-                await this.call('decide', { id: request.id, action: refund ? 'refund' : 'reject', reason: reasonCode });
-                for (const deckId of ['A', 'B']) {
-                    // Keep the operator's playlist entry while clearing its association with the rejected request.
-                    for (const track of this.app.decks[deckId].tracks) {
-                        if (track.guestRequest?.id === request.id) delete track.guestRequest;
-                    }
-                }
-                this.app.saveStoredDataImmediate();
-                this.message('requestsInboxMessage', refund ? `Заявка №${request.no} отклонена. Право возвращено.` : `Заявка №${request.no} отклонена.`);
-                if (this.match?.id === request.id) this.closeMatch();
+                const unavailable = request.status === 'attention' && request.reason === 'unavailable';
+                await this.call('decide', { id: request.id, action: unavailable ? 'refund' : 'reject',
+                    reason: unavailable ? 'unavailable' : 'program' });
+                this.finished.add(request.id);
+                this.message('requestsInboxMessage', unavailable ? 'Заявка отклонена. Лимит гостя восстановлен.' : 'Заявка отклонена.');
             } catch (reason) { this.message('requestsInboxMessage', reason.message, true); }
             finally { this.busyRequests.delete(request.id); this.renderInbox(); this.schedule(0); }
         }
 
-        openMatch(request, deck) {
-            this.match = request;
-            this.matchDeck = deck;
-            this.matchResultsVersion++;
-            element('requestsMatchPanel').hidden = false;
-            element('requestsMatchQuery').value = clean(`${request.artist || ''} ${request.title}`, 160);
-            element('requestsMatchResults').replaceChildren();
-            this.message('requestsMatchMessage', '');
-            element('requestsMatchQuery').focus();
-        }
-
-        closeMatch() {
-            this.match = null;
-            this.matchResultsVersion++;
-            element('requestsMatchPanel').hidden = true;
-            element('requestsMatchResults').replaceChildren();
-        }
-
-        async findMatches(source) {
-            const request = this.match;
-            if (!request) return;
-            const version = ++this.matchResultsVersion;
-            const query = element('requestsMatchQuery').value.trim();
-            if (!query) return;
-            this.message('requestsMatchMessage', 'Ищем запись…');
-            let tracks;
-            if (source === 'online') {
-                if (/https?:\/\/|www\./i.test(query)) throw new Error('Для заявки введите название записи и исполнителя.');
-                const response = await this.api.searchOnline(query, 'all');
-                if (!response.success) throw new Error('Не удалось выполнить поиск онлайн.');
-                tracks = Array.isArray(response.data) ? response.data : response.data.tracks;
-            } else {
-                const saved = await this.api.getOnlineLibrary();
-                const words = query.toLowerCase().split(/\s+/);
-                tracks = [...new Map([...this.app.decks.A.tracks, ...this.app.decks.B.tracks, ...(saved.data || [])]
-                    .filter(track => track.path).map(track => [track.path, track])).values()].filter(track => {
-                    const text = `${this.app.getTrackTitle(track)} ${track.artist || ''}`.toLowerCase();
-                    return words.every(word => text.includes(word));
-                });
+        async resolveTrack(request) {
+            const readLocal = async (path, track) => {
+                if (!path) return null;
+                const result = await this.api.getAudioTracks([path]);
+                const verified = result.success && result.data?.[0];
+                return verified ? { ...verified, ...track, path: verified.path } : null;
+            };
+            const findLocal = async tracks => {
+                for (const track of tracks) {
+                    if (!trackMatches(track, request, true)) continue;
+                    const verified = await readLocal(track.path, track);
+                    if (verified) return verified;
+                }
+                return null;
+            };
+            if (request.trackId) {
+                const source = await this.call('source', { id: request.trackId });
+                const track = await readLocal(source);
+                if (track) return track;
             }
-            if (version !== this.matchResultsVersion) return;
-            const matches = (tracks || []).slice(0, 25);
-            this.message('requestsMatchMessage', matches.length ? `Показано записей: ${matches.length}.` : 'Совпадений нет. Измените запрос.');
-            element('requestsMatchResults').replaceChildren(...matches.map(track => {
-                const row = document.createElement('li');
-                const title = document.createElement('span');
-                title.textContent = `${this.app.getTrackTitle(track)}${track.artist ? ` — ${track.artist}` : ''}`;
-                const targetDeck = this.matchDeck;
-                row.append(title, this.button(`Выбрать и добавить в ${targetDeck}`, button => {
-                    button.disabled = true;
-                    void this.addRequest(request, track, targetDeck).finally(() => { button.disabled = false; });
-                }));
-                return row;
-            }));
-        }
-
-        async resolveTrack(request, selection) {
-            if (selection?.onlineId) {
-                const online = await this.api.prepareOnlineTrack(selection.onlineId);
-                if (!online.success || !online.data?.path) throw error('track_unavailable');
-                return online.data;
+            const loaded = await findLocal(Object.values(this.app.decks).flatMap(deck => deck.tracks));
+            if (loaded) return loaded;
+            const saved = await this.api.getOnlineLibrary();
+            const imported = await findLocal(saved.data || []);
+            if (imported) return imported;
+            const library = await this.api.readDirectory();
+            const folders = (library.data || []).map(folder => folder.path);
+            if (this.app.config?.musicFolder) folders.unshift(this.app.config.musicFolder);
+            for (const folder of folders) {
+                const playlist = await this.api.getPlaylistTracks(folder);
+                const track = await findLocal(playlist.data || []);
+                if (track) return track;
             }
-            const path = selection?.path || await this.call('source', { id: request.trackId });
-            if (!path) throw error('track_unavailable');
-            const result = await this.api.getAudioTracks([path]);
-            if (!result.success || !result.data?.[0]) throw error('track_unavailable');
-            return { ...result.data[0], ...(selection || {}), path: result.data[0].path };
+
+            const query = clean([request.artist, request.title].filter(Boolean).join(' '), 160);
+            if (!query || /https?:\/\/|www\./i.test(query)) throw error('track_unavailable');
+            const lookup = this.onlineLookup.then(() => this.api.searchOnline(query, 'all', true));
+            this.onlineLookup = lookup.catch(() => {});
+            const result = await lookup;
+            const tracks = result.success ? result.data?.tracks || [] : [];
+            const matches = tracks.filter(track => track.onlineId && trackMatches(track, request));
+            if (!request.artist && new Set(matches.map(track => comparable(track.artist)).filter(Boolean)).size > 1) {
+                throw error('track_unavailable');
+            }
+            for (const track of matches.slice(0, 3)) {
+                const prepared = await this.api.prepareOnlineTrack(track.onlineId);
+                if (prepared.success && prepared.data?.path) return prepared.data;
+            }
+            throw error('track_unavailable');
         }
 
         insertTrack(track, target, request, eventId) {
@@ -486,25 +443,27 @@
             this.app.updateTrackCounter();
         }
 
-        async addRequest(request, selection, deck) {
-            if (this.busyRequests.has(request.id)) return;
+        async addRequest(request) {
+            if (this.busyRequests.has(request.id) || this.finished.has(request.id)) return;
             this.busyRequests.add(request.id);
             this.renderInbox();
             const eventId = this.state.event?.id;
-            const target = this.app.captureOnlineTarget(deck);
+            const target = this.app.captureOnlineTarget(this.state.targetDeck);
             let prepared = false;
             try {
                 await this.call('decide', { id: request.id, action: 'prepare' });
                 prepared = true;
-                this.message('requestsInboxMessage', `Подготовка заявки №${request.no}…`);
-                const track = await this.resolveTrack(request, selection);
+                this.message('requestsInboxMessage', 'Ищем запись…');
+                const track = await this.resolveTrack(request);
                 this.insertTrack(track, target, request, eventId);
-                this.closeMatch();
-                this.message('requestsInboxMessage', `Заявка №${request.no} добавлена в деку ${target.deckId}.`);
+                this.message('requestsInboxMessage', `Трек добавлен в деку ${target.deckId}.`);
             } catch (reason) {
-                this.message('requestsInboxMessage', reason.message, true);
-                if (prepared && this.state.event?.id === eventId) {
-                    try { await this.call('decide', { id: request.id, action: 'attention' }); } catch { /* The inbox will reconcile after reconnecting. */ }
+                if (this.state.event?.id === eventId) {
+                    this.message('requestsInboxMessage', reason.message, true);
+                    if (prepared) {
+                        try { await this.call('decide', { id: request.id, action: 'attention' }); }
+                        catch { /* The inbox will reconcile after reconnecting. */ }
+                    }
                 }
             } finally { this.busyRequests.delete(request.id); this.renderInbox(); this.schedule(0); }
         }
@@ -542,9 +501,9 @@
                 if (this.state.event?.id !== eventId) return;
                 if (result.recorded) this.playback.splice(0, batch.length);
                 this.setState(result.status);
-                if (result.warning && element('musicRequestsInbox').open) this.message('requestsInboxMessage', ERRORS[result.warning] || 'Заявки синхронизируются после восстановления связи.', true);
+                if (result.warning && !element('musicRequestsInbox').hidden) this.message('requestsInboxMessage', ERRORS[result.warning] || 'Заявки синхронизируются после восстановления связи.', true);
             } catch (reason) {
-                if (element('musicRequestsInbox').open) this.message('requestsInboxMessage', reason.message, true);
+                if (!element('musicRequestsInbox').hidden) this.message('requestsInboxMessage', reason.message, true);
             } finally {
                 this.syncing = false;
                 this.schedule(this.playback.length && this.state.connected ? 0 : SYNC_INTERVAL_MS);

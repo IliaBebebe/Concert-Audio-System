@@ -168,7 +168,6 @@
             <button type="button" class="toolbar-button icon-button" id="openRemoteControl" aria-label="Мобильный пульт" title="Подключить телефон оператора"><svg class="lucide lucide-smartphone" data-lucide="smartphone" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg></button>
             <button type="button" class="toolbar-button icon-button" id="openKeyboardHelp" aria-label="Горячие клавиши" aria-controls="keyboardHelp" aria-expanded="false" title="Горячие клавиши"><svg class="lucide lucide-keyboard" data-lucide="keyboard" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/><path d="M7 16h10"/></svg></button>
             <button type="button" class="toolbar-button icon-button" id="openSettings" aria-label="Настройки" title="Настройки системы (обрезка тишины, стабилизация, звук)"><svg class="lucide lucide-settings" data-lucide="settings" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></button>
-            <button type="button" class="toolbar-button" id="openMusicRequests" aria-haspopup="dialog" hidden>Заявки</button>
             <time class="current-time" id="currentTime" title="Местное время">--:--:--</time>
         </div>
 
@@ -452,6 +451,19 @@
                 </div>
             </div>
 
+            <section id="musicRequestsInbox" class="requests-inbox" aria-labelledby="requestsInboxTitle" hidden>
+                <div class="requests-inbox-header">
+                    <h3 id="requestsInboxTitle">Заявки</h3>
+                    <label class="requests-inbox-deck" for="requestsTargetDeck">
+                        Дека
+                        <select id="requestsTargetDeck"><option value="A">A</option><option value="B">B</option></select>
+                    </label>
+                </div>
+                <p id="requestsInboxEmpty" class="requests-muted">Новых заявок пока нет</p>
+                <ul id="requestsInboxList" class="requests-inbox-list" aria-label="Входящие заявки"></ul>
+                <p id="requestsInboxMessage" class="requests-feedback" role="status"></p>
+            </section>
+
             <!-- Таймер обратного отсчета -->
             <div class="countdown-section">
                 <h3><i class="fas fa-clock"></i> Таймер</h3>
@@ -514,17 +526,10 @@
                                 <strong id="requestsEventName" hidden></strong>
                                 <p id="requestsConnection" role="status"></p>
                             </div>
-                            <form id="requestsPairForm" class="requests-stack">
-                                <label for="requestsPairCode">Разовый код подключения CAS</label>
-                                <div class="requests-actions">
-                                    <input id="requestsPairCode" name="code" type="password" maxlength="48" autocomplete="one-time-code" spellcheck="false" required>
-                                    <button type="submit" class="toolbar-button">Подключить CAS</button>
-                                </div>
-                            </form>
-                            <div id="requestsPairedSettings" class="requests-stack" hidden>
+                            <div class="requests-stack">
                                 <div class="requests-actions" id="requestsRestoreActions" hidden>
                                     <button type="button" id="requestsResume" class="toolbar-button requests-primary" hidden>Подключить сохранённое мероприятие</button>
-                                    <button type="button" id="requestsFindEvent" class="toolbar-button">Найти открытое мероприятие</button>
+                                    <button type="button" id="requestsFindEvent" class="toolbar-button">Найти своё мероприятие</button>
                                 </div>
                                 <form id="requestsEventForm" class="requests-stack">
                                     <label for="requestsEventTitle">Название мероприятия</label>
@@ -540,30 +545,31 @@
                                     <p id="requestsModeHint" class="requests-muted">Один код в руки. Остаток сохраняется при смене сети и телефона.</p>
                                     <div class="setting-row requests-option-row">
                                         <div class="setting-info">
-                                            <label for="requestsAllowText"><strong>Треки вне каталога</strong></label>
-                                            <span id="requestsAllowTextHelp">Гости смогут указать название и исполнителя.</span>
+                                            <label for="requestsInitialShowPlaying"><strong>Показывать «Сейчас играет»</strong></label>
+                                            <span id="requestsInitialShowPlayingHelp">На сайте будет видно название и номер текущего трека.</span>
                                         </div>
                                         <label class="macos-switch">
-                                            <input id="requestsAllowText" name="allowText" type="checkbox" role="switch" aria-describedby="requestsAllowTextHelp">
+                                            <input id="requestsInitialShowPlaying" name="showNowPlaying" type="checkbox" role="switch" aria-describedby="requestsInitialShowPlayingHelp" checked>
                                             <span class="macos-switch-track" aria-hidden="true"></span>
                                         </label>
                                     </div>
                                     <button type="submit" class="toolbar-button">Создать мероприятие</button>
                                 </form>
                                 <div id="requestsEventControls" class="requests-stack" hidden>
-                                    <div class="requests-fields">
-                                        <label>Дека для заявок<select id="requestsTargetDeck"><option value="A">Дека A</option><option value="B">Дека B</option></select></label>
-                                        <label>Каталог для гостей<select id="requestsCatalogueSource">
-                                            <option value="A">Треки деки A</option><option value="B">Треки деки B</option>
-                                            <option value="both">Обе деки</option><option value="saved">Сохранённая музыка онлайн</option>
-                                        </select></label>
+                                    <div class="setting-row requests-option-row">
+                                        <div class="setting-info">
+                                            <label for="requestsShowPlaying"><strong>Показывать «Сейчас играет»</strong></label>
+                                            <span id="requestsShowPlayingHelp">Название и номер текущего трека на гостевой странице.</span>
+                                        </div>
+                                        <label class="macos-switch">
+                                            <input id="requestsShowPlaying" type="checkbox" role="switch" aria-describedby="requestsShowPlayingHelp">
+                                            <span class="macos-switch-track" aria-hidden="true"></span>
+                                        </label>
                                     </div>
                                     <div class="requests-actions">
-                                        <button type="button" class="toolbar-button" id="requestsPreview">Предпросмотр каталога</button>
                                         <button type="button" class="toolbar-button" id="requestsShowQr">Ссылка и QR</button>
                                         <button type="button" class="toolbar-button" id="requestsCodes" hidden>Управление кодами</button>
                                     </div>
-                                    <p id="requestsCatalogueCount" class="requests-muted"></p>
                                     <div class="requests-actions">
                                         <button type="button" class="toolbar-button requests-primary" id="requestsOpen">Открыть приём</button>
                                         <button type="button" class="toolbar-button" id="requestsPause">Поставить приём на паузу</button>
@@ -580,12 +586,8 @@
                             </summary>
                             <ol>
                                 <li>
-                                    <strong>Подключите CAS</strong>
-                                    <p>Включите заявки и введите разовый код подключения от администратора.</p>
-                                </li>
-                                <li>
-                                    <strong>Подготовьте мероприятие и каталог</strong>
-                                    <p>Создайте мероприятие, задайте лимит и выберите деку. Загрузите музыку, проверьте подборку через «Предпросмотр каталога» и опубликуйте её.</p>
+                                    <strong>Создайте мероприятие</strong>
+                                    <p>Включите заявки, укажите название дискотеки и задайте лимит на гостя. CAS подключится к сайту автоматически.</p>
                                 </li>
                                 <li>
                                     <strong>Настройте доступ гостей</strong>
@@ -593,15 +595,15 @@
                                 </li>
                                 <li>
                                     <strong>Откройте приём и покажите QR</strong>
-                                    <p>На отдельной репетиции проверьте с телефона через мобильный интернет отправку заявки, её место в очереди и статус «Сейчас играет».</p>
+                                    <p>Гости могут ввести любой трек. На репетиции проверьте отправку и позицию заявки с телефона. В этих настройках можно скрыть текущий трек на сайте.</p>
                                 </li>
                                 <li>
                                     <strong>Разбирайте входящие</strong>
-                                    <p>Откройте «Заявки» на панели CAS. Добавьте запись в деку или отклоните её. Для заявки вне каталога подберите нужную версию. Если запись недоступна, верните право на заявку.</p>
+                                    <p>В блоке «Заявки» под микшером выберите деку. Галочка найдёт запись и добавит её в очередь. Крестик отклонит заявку.</p>
                                 </li>
                                 <li>
                                     <strong>Восстановите приём после сбоя</strong>
-                                    <p>При потере связи сайт приостановит приём. Подключите сохранённое мероприятие, дождитесь синхронизации и откройте приём. Потерянный код можно перевыпустить с прежним остатком.</p>
+                                    <p>При потере связи сайт приостановит приём. Подключите сохранённое мероприятие, дождитесь синхронизации и откройте приём. Потерянный гостевой код можно перевыпустить с прежним остатком.</p>
                                 </li>
                                 <li>
                                     <strong>Завершите мероприятие</strong>
@@ -951,7 +953,7 @@
             <div class="about-dialog-header">
                 <img src="assets/cas-logo-transparent.png" alt="CAS" class="about-logo" draggable="false">
                 <h2 id="aboutDialogTitle">Concert Audio System</h2>
-                <span class="about-version">Версия 1.9.5</span>
+                <span class="about-version">Версия 1.9.6</span>
             </div>
             <p class="about-desc">Профессиональный звуковой микшер для театральных постановок и концертов.</p>
             <div class="about-meta">
@@ -973,30 +975,6 @@
         </form>
     </dialog>
 
-    <dialog id="musicRequestsInbox" class="workspace-dialog requests-dialog" aria-labelledby="requestsInboxTitle">
-        <h2 id="requestsInboxTitle">Заявки на треки</h2>
-        <p id="requestsInboxMessage" class="requests-feedback" role="status"></p>
-        <p id="requestsInboxEmpty" class="requests-muted">Пока нет заявок. Они появятся здесь после отправки с сайта.</p>
-        <ul id="requestsInboxList" class="requests-list"></ul>
-        <section id="requestsMatchPanel" class="requests-stack" aria-labelledby="requestsMatchTitle" hidden>
-            <h3 id="requestsMatchTitle">Выбрать запись</h3>
-            <form id="requestsMatchForm" class="requests-stack">
-                <label for="requestsMatchQuery">Название и исполнитель</label>
-                <div class="requests-actions">
-                    <input id="requestsMatchQuery" required maxlength="160" type="search">
-                    <button class="toolbar-button" type="submit" value="local">Найти в CAS</button>
-                    <button class="toolbar-button" type="submit" value="online">Поиск онлайн</button>
-                </div>
-            </form>
-            <p id="requestsMatchMessage" role="status"></p>
-            <ul id="requestsMatchResults" class="requests-list"></ul>
-            <button type="button" class="toolbar-button" id="requestsMatchCancel">Закрыть выбор записи</button>
-        </section>
-        <form class="workspace-dialog-actions" method="dialog">
-            <button type="submit" class="toolbar-button">Закрыть</button>
-        </form>
-    </dialog>
-
     <dialog id="requestsQrDialog" class="workspace-dialog requests-dialog requests-qr-dialog" aria-labelledby="requestsQrTitle">
         <h2 id="requestsQrTitle">Ссылка для гостей</h2>
         <img id="requestsQrImage" width="320" height="320" alt="QR-код мероприятия">
@@ -1008,16 +986,6 @@
             <button type="button" id="requestsOpenSite" class="toolbar-button">Открыть сайт</button>
         </div>
         <form class="workspace-dialog-actions" method="dialog"><button type="submit" class="toolbar-button">Закрыть</button></form>
-    </dialog>
-
-    <dialog id="requestsCatalogueDialog" class="workspace-dialog requests-dialog" aria-labelledby="requestsCatalogueTitle">
-        <h2 id="requestsCatalogueTitle">Каталог для гостей</h2>
-        <p id="requestsPreviewCount"></p>
-        <ul id="requestsPreviewList" class="requests-list requests-preview-list"></ul>
-        <div class="workspace-dialog-actions">
-            <button type="button" id="requestsPublish" class="toolbar-button requests-primary">Опубликовать каталог</button>
-            <form method="dialog"><button type="submit" class="toolbar-button">Закрыть</button></form>
-        </div>
     </dialog>
 
     <dialog id="requestsCodesDialog" class="workspace-dialog requests-dialog" aria-labelledby="requestsCodesTitle">

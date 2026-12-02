@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Закажите трек на мероприятии и следите за очередью CAS.">
-  <title>Заявки на треки · CAS</title>
+  <meta name="description" content="Закажите трек на мероприятии и следите за своей заявкой.">
+  <title>Заказать трек · CAS</title>
   <link rel="stylesheet" href="/guest.css">
   <script src="/guest.js" defer></script>
 </head>
@@ -13,75 +13,52 @@
   <header class="top">
     <div class="measure top-inner">
       <a class="brand" href="/">CAS</a>
-      <a id="my-link" href="#my-requests" hidden>Мои заявки</a>
+      <p class="event-label" id="event-title" hidden></p>
     </div>
   </header>
   <main class="measure">
-    <h1 id="event-title">Заявки на треки</h1>
-    <p id="entry-hint">Откройте ссылку из QR мероприятия, который показывает оператор.</p>
-    <p id="connection" role="status" hidden></p>
-    <noscript><p>Для отправки заявок и обновления очереди включите JavaScript в браузере.</p></noscript>
+    <h1 id="order-title">Заказать трек</h1>
+    <p id="entry-hint" class="notice">Откройте QR мероприятия, который показывает оператор.</p>
+    <p id="connection" class="notice" role="status" hidden></p>
+    <noscript><p>Для отправки заявок включите JavaScript в браузере.</p></noscript>
 
-    <section class="broadcast" id="broadcast" aria-labelledby="broadcast-label" hidden>
-      <div>
-        <h2 id="broadcast-label">Сейчас играет</h2>
-        <p id="track-title" class="track-title">Музыка ещё не началась</p>
-        <p id="track-artist" class="quiet" hidden></p>
-      </div>
-      <span class="air-number" id="air-number" hidden></span>
-    </section>
-
-    <div class="columns" id="event-content" hidden>
-      <section class="requests" aria-labelledby="request-heading">
-        <h2 id="request-heading">Заказать трек</h2>
-        <p class="quiet" id="remaining" hidden></p>
-        <p role="status" id="action-message" class="feedback"></p>
-        <form id="code-form" hidden>
-          <label for="guest-code">Индивидуальный код</label>
-          <p class="hint" id="code-hint">Код выдаёт организатор мероприятия.</p>
+    <div id="event-content" class="event-content" hidden>
+      <section class="order" aria-labelledby="order-title">
+        <p id="remaining" class="quiet" hidden></p>
+        <form id="code-form" method="post" aria-label="Гостевой доступ" hidden>
+          <label for="guest-code">Код с карточки</label>
+          <p class="quiet" id="code-hint">Карточку выдаёт организатор.</p>
           <p class="field-error" id="code-error" hidden></p>
-          <div class="control-row">
-            <input id="guest-code" name="code" maxlength="32" autocomplete="one-time-code" autocapitalize="characters"
-              spellcheck="false" aria-describedby="code-hint" aria-invalid="false" required>
-            <button type="submit" class="primary">Открыть доступ</button>
-          </div>
+          <input id="guest-code" name="code" maxlength="32" autocomplete="one-time-code" autocapitalize="characters"
+            spellcheck="false" aria-describedby="code-hint" aria-invalid="false" enterkeyhint="done" required>
+          <button type="submit" class="primary">Подтвердить код</button>
         </form>
-        <button id="change-code" class="quiet-button" type="button" hidden>Ввести другой код</button>
 
-        <div id="request-controls" hidden>
-          <form id="search-form" role="search">
-            <label for="track-query">Поиск по каталогу</label>
-            <div class="control-row">
-              <input id="track-query" name="q" type="search" maxlength="100" placeholder="Название или исполнитель">
-              <button type="submit">Найти</button>
-            </div>
-          </form>
-          <p id="search-state" class="hint" role="status"></p>
-          <form id="catalogue-form" hidden>
-            <fieldset>
-              <legend class="visually-hidden">Выберите трек из каталога</legend>
-              <div id="results" class="results"></div>
-            </fieldset>
-            <button id="more-tracks" class="quiet-button" type="button" hidden>Показать ещё</button>
-            <p id="selection" class="hint" hidden></p>
-            <button id="catalogue-submit" class="primary" type="submit" disabled>Отправить заявку</button>
-          </form>
-          <details id="text-order" hidden>
-            <summary>Заказать трек вне каталога</summary>
-            <form id="text-form">
-              <label for="text-track">Название</label>
-              <input id="text-track" required maxlength="160" name="title">
-              <label for="text-artist">Исполнитель</label>
-              <input id="text-artist" maxlength="120" name="artist">
-              <button type="submit" class="primary">Отправить название</button>
-            </form>
-          </details>
-        </div>
+        <form id="request-form" method="post" aria-labelledby="order-title" hidden>
+          <label for="track-query">Название или исполнитель</label>
+          <div class="track-search" id="track-search">
+            <input id="track-query" name="track" type="text" role="combobox" aria-controls="track-suggestions"
+              aria-expanded="false" aria-autocomplete="list" autocomplete="off" autocorrect="off" spellcheck="false"
+              enterkeyhint="send" maxlength="160" placeholder="Например, Группа крови" required>
+            <ul id="track-suggestions" class="suggestions" role="listbox" aria-label="Подсказки по трекам" hidden></ul>
+          </div>
+          <button class="primary" type="submit">Отправить заявку</button>
+        </form>
+        <p id="action-message" class="feedback" role="status"></p>
+        <button id="change-code" class="quiet-button" type="button" hidden>Ввести другой код</button>
       </section>
 
-      <section id="my-requests" class="personal" aria-labelledby="my-heading">
+      <section class="broadcast" id="broadcast" aria-labelledby="broadcast-label" hidden>
+        <div>
+          <h2 id="broadcast-label">Сейчас играет</h2>
+          <p id="track-title" class="track-title"></p>
+          <p id="track-artist" class="quiet" hidden></p>
+        </div>
+        <span class="air-number" id="air-number" hidden></span>
+      </section>
+
+      <section id="my-requests" class="personal" aria-labelledby="my-heading" hidden>
         <h2 id="my-heading">Мои заявки</h2>
-        <p class="quiet" id="own-empty">Здесь появятся ваши заявки и их место в очереди.</p>
         <ol id="own-list" class="own-list" aria-label="Ваши заявки"></ol>
       </section>
     </div>

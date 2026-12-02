@@ -202,9 +202,11 @@ class OnlineMusic {
 
   async search(request) {
     const parsed = onlineTarget(typeof request === 'string' ? request : request?.query, typeof request === 'string' ? 'all' : request?.source || 'all');
-    this.cancelSearch();
     const controller = new AbortController();
-    this.searchController = controller;
+    if (request?.independent !== true) {
+      this.cancelSearch();
+      this.searchController = controller;
+    }
     const signal = controller.signal;
     const sources = parsed.source === 'all' ? Object.keys(SOURCES) : [parsed.source];
     try {

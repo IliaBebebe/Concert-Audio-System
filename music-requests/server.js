@@ -5,11 +5,13 @@ const { isIP } = require('node:net');
 const path = require('node:path');
 const { readFileSync, mkdirSync } = require('node:fs');
 const { RequestsStore, RequestError, requireValue, token } = require('./store.js');
+const { createTrackSuggestions } = require('./suggestions.js');
 
 const PRODUCTION_ORIGIN = 'https://music.rexcorp.space';
 const API = '/api/v1';
 const ID = /^[A-Za-z0-9_-]{16,64}$/;
 const SECRET = /^[A-Za-z0-9_-]{32}$/;
+const INSTALLATION_KEY = /^cas_[A-Za-z0-9_-]{32}$/;
 const GUEST_ID = /(?:^|;\s*)__Host-cas_guest=([A-Za-z0-9_-]{32})(?:;|$)/;
 const DAY = 86_400_000;
 const FRONTEND = path.join(__dirname, 'public');
@@ -97,7 +99,7 @@ function uniqueIds(value) {
 function eventSettings(body, now) {
   return { title: string(body.title, 100), mode: choice(body.mode, ['code', 'browser', 'ip']),
     quota: integer(body.quota, 1, 2), maxPending: integer(body.maxPending, 1, 200),
-    allowText: choice(body.allowText, [true, false]),
+    showNowPlaying: body.showNowPlaying === undefined ? true : choice(body.showNowPlaying, [true, false]),
     endsAt: integer(body.endsAt, now + 60_000, now + 2 * DAY) };
 }
 
@@ -149,11 +151,12 @@ function browserSession(req, res, origin) {
   return browser;
 }
 
-function createRequestsServer({ store, origin = PRODUCTION_ORIGIN, trustProxy = false }) {
+function createRequestsServer({ store, origin = PRODUCTION_ORIGIN, trustProxy = false,
+  suggestTracks = createTrackSuggestions() }) {
   const rate = createRateLimiter(store.now);
 
   async function guest(req, res, pathname, searchParams, ip) {
-    const match = /^\/api\/v1\/events\/([A-Za-z0-9_-]{16})\/(view|catalogue|redeem|requests)$/.exec(pathname);
+    const match = /^\/api\/v1\/events\/([A-Za-z0-9_-]{16})\/(view|catalogue|suggestions|redeem|requests)$/.exec(pathname);
     requireValue(match, 404, 'not_found');
     const [, eventId, action] = match;
     const isPost = action === 'redeem' || action === 'requests';
@@ -175,6 +178,13 @@ function createRequestsServer({ store, origin = PRODUCTION_ORIGIN, trustProxy = 
       return send(res, 200, store.publicView(event, browser, ip));
     }
     const namespace = store.key(eventId, 'rate', browser);
+    if (action === 'suggestions') {
+      rate(`suggestions:${eventId}:${namespace}`, 45);
+      rate(`suggestions:${eventId}:${address}`, 1_200);
+      const query = string(searchParams.get('q'), 100, true);
+      const available = store.availability(event) === 'open' && store.remaining(eventId, store.identity(event, browser, ip)) > 0;
+      return send(res, 200, { tracks: available ? await suggestTracks(query) : [] });
+    }
     if (action === 'redeem') {
       rate(`code:${eventId}:${namespace}`, 8);
       rate(`code:${eventId}:${address}`, 450);
@@ -202,16 +212,23 @@ function createRequestsServer({ store, origin = PRODUCTION_ORIGIN, trustProxy = 
       return send(res, 200, store.pair(string(body.code, 48)));
     }
     const credential = req.headers.authorization?.replace(/^Bearer /, '');
-    requireValue(req.headers.authorization?.startsWith('Bearer ') && SECRET.test(credential), 401, 'operator_auth');
-    const owner = store.authenticate(credential);
-    rate(`cas:${owner}`, 240);
+    const automatic = INSTALLATION_KEY.test(credential);
+    requireValue(req.headers.authorization?.startsWith('Bearer ') && (automatic || SECRET.test(credential)), 401, 'operator_auth');
+    const allowEnrollment = automatic && pathname === `${API}/cas/events` && req.method === 'POST';
+    const owner = store.installationOwner(credential);
+    if (owner) rate(`cas:${owner}`, 240);
+    else {
+      requireValue(allowEnrollment, 401, 'operator_auth');
+      rate(`enroll:${ip || req.socket.remoteAddress}`, 12);
+      rate('enroll', 120);
+    }
     if (pathname === `${API}/cas/events`) {
       if (req.method === 'GET') return send(res, 200, { events: store.listEvents(owner) });
       const settings = eventSettings(await readJson(req), store.now());
-      return send(res, 201, store.createEvent(owner, settings));
+      return send(res, 201, store.createEvent(credential, settings, allowEnrollment));
     }
 
-    const match = /^\/api\/v1\/cas\/events\/([A-Za-z0-9_-]{16})\/(attach|control|catalogue|sync|issue-codes|codes|change-code|decide)$/.exec(pathname);
+    const match = /^\/api\/v1\/cas\/events\/([A-Za-z0-9_-]{16})\/(attach|control|display|catalogue|sync|issue-codes|codes|change-code|decide)$/.exec(pathname);
     requireValue(match, 404, 'not_found');
     const [, eventId, action] = match;
     requireValue(req.method === (action === 'codes' ? 'GET' : 'POST'), 405, 'method');
@@ -223,6 +240,8 @@ function createRequestsServer({ store, origin = PRODUCTION_ORIGIN, trustProxy = 
     if (action === 'control') return send(res, 200, { event: store.control(event, choice(body.action, ['open', 'pause', 'close'])) });
     requireValue(event.state !== 'closed', 409, 'closed');
     switch (action) {
+      case 'display':
+        return send(res, 200, { event: store.setPlaybackVisibility(event, choice(body.showNowPlaying, [true, false])) });
       case 'catalogue':
         return send(res, 200, store.publishCatalogue(event, uniqueIds(items(body.tracks, 2_000, track => ({
           id: id(track.id), title: string(track.title, 160), artist: string(track.artist, 120, true)

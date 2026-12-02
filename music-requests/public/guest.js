@@ -2,15 +2,16 @@
 
 const eventId = /^\/e\/([A-Za-z0-9_-]{16})\/?$/.exec(location.pathname)?.[1];
 const element = id => document.getElementById(id);
+const trackQuery = element('track-query');
 const errors = {
   event_missing: 'Мероприятие недоступно. Проверьте ссылку или заново откройте QR.',
   invalid_code: 'Такой код не действует. Проверьте карточку или обратитесь к организатору.',
   code_required: 'Введите действующий код, чтобы отправить заявку.',
-  not_accepting: 'Сейчас заявки не принимаются. Проверьте состояние приёма ниже.',
+  not_accepting: 'Приём заявок на паузе. Попробуйте чуть позже.',
   duplicate: 'Этот трек уже заказан. Выберите другой.',
   quota_used: 'Вы использовали все заявки на это мероприятие.',
   requests_full: 'Сейчас много заявок. Попробуйте чуть позже.',
-  track_unavailable: 'Запись больше недоступна. Обновите результаты поиска.',
+  invalid_data: 'Проверьте название трека и повторите отправку.',
   rate_limited: 'Слишком много попыток. Попробуйте через минуту.',
   ip_unavailable: 'Не удалось определить адрес сети. Обратитесь к оператору.',
   closed: 'Мероприятие завершено.'
@@ -33,15 +34,18 @@ let sending = false;
 let redeeming = false;
 let changingCode = false;
 let selected = null;
-let searchGeneration = 0;
-let page = 0;
-let query = '';
-let initiallySearched = false;
+let suggestionTimer;
+let suggestionAbort;
+let suggestions = [];
+let activeOption = -1;
 let lastOwnList;
 let pendingSend;
 
-async function api(action, body, search = '') {
+async function api(action, body, search = '', signal) {
   const abort = new AbortController();
+  const cancel = () => abort.abort();
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener('abort', cancel, { once: true });
   const timeout = setTimeout(() => abort.abort(), 8_000);
   try {
     const response = await fetch(`/api/v1/events/${eventId}/${action}${search}`, {
@@ -53,7 +57,10 @@ async function api(action, body, search = '') {
     const result = await response.json();
     if (!response.ok) throw Object.assign(new Error(result.error), { code: result.error });
     return result;
-  } finally { clearTimeout(timeout); }
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', cancel);
+  }
 }
 
 function display(id, text) {
@@ -88,12 +95,12 @@ function renderOwn(requests) {
   const key = JSON.stringify(requests);
   if (lastOwnList === key) return;
   lastOwnList = key;
-  element('own-empty').hidden = requests.length > 0;
+  element('my-requests').hidden = requests.length === 0;
   const rows = requests.map(request => {
     const row = document.createElement('li');
     row.className = 'own-item';
     const number = document.createElement('p');
-    number.className = 'own-no';
+    number.className = 'own-meta';
     number.textContent = `Заявка №${request.no}`;
     const title = document.createElement('p');
     title.className = 'own-title';
@@ -113,10 +120,9 @@ function render(view, stale = false) {
   document.title = `${view.title} · Заявки CAS`;
   element('entry-hint').hidden = true;
   element('event-content').hidden = false;
-  element('my-link').hidden = false;
-  element('broadcast').hidden = false;
+  element('broadcast').hidden = view.showNowPlaying === false;
   element('broadcast').dataset.stale = String(stale || view.state === 'offline');
-  const current = view.current;
+  const current = view.showNowPlaying === false ? null : view.current;
   display('broadcast-label', stale || view.state === 'offline' ? 'Последний трек' : current?.state === 'paused' ? 'На паузе' : 'Сейчас играет');
   display('track-title', current?.title || 'Музыка сейчас не играет');
   display('track-artist', current?.artist || '');
@@ -126,17 +132,15 @@ function render(view, stale = false) {
   const offline = stale ? 'Не удалось обновить страницу.' : 'CAS потерял связь с сайтом. Приём приостановлен.';
   display('connection', stale || view.state === 'offline'
     ? `${offline}${time ? ` Последнее обновление в ${time}.` : ''}` : notices[view.state] || '');
-  display('remaining', view.remaining == null ? '' : `Осталось заявок: ${view.remaining}`);
+  const remaining = view.remaining === 0 ? 'Лимит заявок исчерпан'
+    : view.remaining === 1 ? 'Доступна 1 заявка' : view.remaining > 1 ? `Доступно ${view.remaining} заявки` : '';
+  display('remaining', changingCode ? '' : remaining);
   const accepting = !stale && view.state === 'open' && view.authenticated && view.remaining > 0;
   element('code-form').hidden = view.mode !== 'code' || view.state === 'draft' || (view.authenticated && !changingCode);
   element('change-code').hidden = view.mode !== 'code' || !view.authenticated || changingCode;
-  element('request-controls').hidden = !accepting;
-  element('text-order').hidden = !view.allowText;
+  element('request-form').hidden = !accepting || changingCode;
+  if (element('request-form').hidden) closeSuggestions();
   renderOwn(view.requests);
-  if (accepting && !initiallySearched) {
-    initiallySearched = true;
-    void searchCatalogue('', 0);
-  }
 }
 
 function schedule(ms) {
@@ -164,62 +168,99 @@ async function poll() {
   }
 }
 
-function renderTracks(tracks, append) {
-  if (!append) {
-    selected = null;
-    element('results').replaceChildren();
-    display('selection', '');
-    element('catalogue-submit').disabled = true;
-  }
-  for (const track of tracks) {
-    const label = document.createElement('label');
-    label.className = 'track-option';
-    const radio = document.createElement('input');
-    radio.type = 'radio';
-    radio.name = 'track';
-    radio.value = track.id;
-    const text = document.createElement('span');
-    const name = document.createElement('span');
-    name.textContent = track.title;
-    text.append(name);
+function closeSuggestions() {
+  clearTimeout(suggestionTimer);
+  suggestionAbort?.abort();
+  suggestionAbort = null;
+  suggestions = [];
+  activeOption = -1;
+  const list = element('track-suggestions');
+  if (!list.hidden) list.replaceChildren();
+  list.hidden = true;
+  trackQuery.setAttribute('aria-expanded', 'false');
+  trackQuery.removeAttribute('aria-activedescendant');
+}
+
+function chooseSuggestion(index) {
+  selected = suggestions[index];
+  trackQuery.value = selected.artist ? `${selected.artist} — ${selected.title}` : selected.title;
+  closeSuggestions();
+}
+
+function showSuggestions(tracks) {
+  suggestions = tracks;
+  const list = element('track-suggestions');
+  list.replaceChildren(...suggestions.map((track, index) => {
+    const option = document.createElement('li');
+    option.id = `track-option-${index}`;
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', 'false');
+    const title = document.createElement('span');
+    title.className = 'suggestion-title';
+    title.textContent = track.title;
+    option.append(title);
     if (track.artist) {
       const artist = document.createElement('span');
       artist.className = 'quiet';
       artist.textContent = track.artist;
-      text.append(artist);
+      option.append(artist);
     }
-    radio.addEventListener('change', () => {
-      selected = track;
-      display('selection', `Выбран трек «${track.title}»`);
-      element('catalogue-submit').disabled = sending;
-    });
-    label.append(radio, text);
-    element('results').append(label);
+    option.addEventListener('click', () => chooseSuggestion(index));
+    return option;
+  }));
+  list.hidden = suggestions.length === 0;
+  trackQuery.setAttribute('aria-expanded', String(!list.hidden));
+}
+
+function searchWhileTyping(event) {
+  trackQuery.setCustomValidity('');
+  selected = null;
+  closeSuggestions();
+  const query = trackQuery.value.trim().slice(0, 100);
+  if (event?.isComposing || query.length < 3 || element('request-form').hidden) return;
+  suggestionTimer = setTimeout(async () => {
+    const controller = new AbortController();
+    suggestionAbort = controller;
+    try {
+      const params = new URLSearchParams({ q: query });
+      const { tracks } = await api('suggestions', undefined, `?${params}`, controller.signal);
+      if (suggestionAbort === controller) showSuggestions(tracks);
+    } catch { /* The entered title can still be submitted. */ }
+    finally { if (suggestionAbort === controller) suggestionAbort = null; }
+  }, 420);
+}
+
+function suggestionsKeydown(event) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key === 'Tab' || event.key === 'Escape') {
+    if (event.key === 'Escape' && suggestions.length) event.preventDefault();
+    closeSuggestions();
+    return;
+  }
+  if (!suggestions.length) return;
+  if (event.key === 'Enter' && activeOption >= 0) {
+    event.preventDefault();
+    chooseSuggestion(activeOption);
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const previous = activeOption;
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    activeOption = previous < 0 && step < 0 ? suggestions.length - 1
+      : (previous + step + suggestions.length) % suggestions.length;
+    if (previous >= 0) element(`track-option-${previous}`).setAttribute('aria-selected', 'false');
+    const option = element(`track-option-${activeOption}`);
+    option.setAttribute('aria-selected', 'true');
+    trackQuery.setAttribute('aria-activedescendant', option.id);
+    option.scrollIntoView({ block: 'nearest' });
   }
 }
 
-async function searchCatalogue(text, targetPage) {
-  const generation = ++searchGeneration;
-  const button = element('search-form').querySelector('button');
-  const more = element('more-tracks');
-  button.disabled = true;
-  more.disabled = true;
-  display('search-state', 'Ищем треки…');
-  try {
-    const params = new URLSearchParams({ q: text, page: targetPage });
-    const result = await api('catalogue', undefined, `?${params}`);
-    if (generation !== searchGeneration) return;
-    query = text;
-    page = targetPage;
-    renderTracks(result.tracks, page > 0);
-    element('catalogue-form').hidden = element('results').childElementCount === 0;
-    more.hidden = !result.more;
-    display('search-state', result.tracks.length ? '' : 'Треки не найдены. Попробуйте другое название.');
-  } catch (error) {
-    if (generation === searchGeneration) display('search-state', errors[error.code] || 'Поиск недоступен. Попробуйте ещё раз.');
-  } finally {
-    if (generation === searchGeneration) button.disabled = more.disabled = false;
-  }
+function enteredTrack() {
+  if (selected) return selected;
+  const text = trackQuery.value.trim();
+  const split = /^(.+?)\s+[-–—]\s+(.+)$/.exec(text);
+  return split ? { artist: split[1].slice(0, 120), title: split[2].slice(0, 160) }
+    : { title: text, artist: '' };
 }
 
 function sendKey(input) {
@@ -238,6 +279,8 @@ async function submit(input, form) {
   sending = true;
   const button = form.querySelector('button[type="submit"]');
   button.disabled = true;
+  trackQuery.readOnly = true;
+  closeSuggestions();
   form.setAttribute('aria-busy', 'true');
   feedback('Отправляем заявку…');
   stateGeneration++;
@@ -247,10 +290,7 @@ async function submit(input, form) {
     pendingSend = null;
     try { sessionStorage.removeItem(`cas-send-${eventId}`); } catch { /* Optional retry storage. */ }
     form.reset();
-    if (form === element('catalogue-form')) {
-      selected = null;
-      display('selection', '');
-    }
+    selected = null;
     render(result);
     feedback(`Заявка №${result.request.no} отправлена.`);
   } catch (error) {
@@ -259,7 +299,8 @@ async function submit(input, form) {
   } finally {
     sending = false;
     form.removeAttribute('aria-busy');
-    button.disabled = form === element('catalogue-form') && selected === null;
+    trackQuery.readOnly = false;
+    button.disabled = false;
   }
 }
 
@@ -282,7 +323,7 @@ if (eventId) {
       form.reset();
       render(view);
       feedback('Код принят.');
-      if (!element('request-controls').hidden) element('track-query').focus();
+      if (!element('request-form').hidden) trackQuery.focus();
     } catch (error) {
       const message = errors[error.code] || 'Не удалось проверить код. Попробуйте ещё раз.';
       if (error.code === 'invalid_code') codeError(message);
@@ -295,18 +336,21 @@ if (eventId) {
     render(state, element('broadcast').dataset.stale === 'true');
     element('guest-code').focus();
   });
-  element('search-form').addEventListener('submit', event => {
-    event.preventDefault();
-    void searchCatalogue(element('track-query').value.trim(), 0);
+  trackQuery.addEventListener('input', searchWhileTyping);
+  trackQuery.addEventListener('compositionend', searchWhileTyping);
+  trackQuery.addEventListener('keydown', suggestionsKeydown);
+  element('track-suggestions').addEventListener('mousedown', event => event.preventDefault());
+  document.addEventListener('pointerdown', event => {
+    if (!element('track-search').contains(event.target)) closeSuggestions();
   });
-  element('more-tracks').addEventListener('click', () => void searchCatalogue(query, page + 1));
-  element('catalogue-form').addEventListener('submit', event => {
+  element('request-form').addEventListener('submit', event => {
     event.preventDefault();
-    if (selected) void submit({ trackId: selected.id }, event.currentTarget);
-  });
-  element('text-form').addEventListener('submit', event => {
-    event.preventDefault();
-    void submit({ title: element('text-track').value.trim(), artist: element('text-artist').value.trim() }, event.currentTarget);
+    if (!trackQuery.value.trim()) {
+      trackQuery.setCustomValidity('Введите название трека.');
+      trackQuery.reportValidity();
+      return;
+    }
+    void submit(enteredTrack(), event.currentTarget);
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void poll(); });
   window.addEventListener('online', () => void poll());

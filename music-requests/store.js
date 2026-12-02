@@ -40,7 +40,7 @@ class RequestsStore {
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON');
     const version = this.get('PRAGMA user_version').user_version;
-    if (version > 2) throw new Error('Unsupported request database schema');
+    if (version > 3) throw new Error('Unsupported request database schema');
     if (!version) this.transaction(() => this.db.exec(`
       CREATE TABLE IF NOT EXISTS service_keys (name TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS installations (id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE);
@@ -51,7 +51,8 @@ class RequestsStore {
         mode TEXT NOT NULL, quota INTEGER NOT NULL, max_pending INTEGER NOT NULL, allow_text INTEGER NOT NULL,
         state TEXT NOT NULL DEFAULT 'draft', lease TEXT NOT NULL, last_seen INTEGER, ends_at INTEGER NOT NULL,
         closed_at INTEGER, request_no INTEGER NOT NULL DEFAULT 0, air_no INTEGER NOT NULL DEFAULT 0,
-        current_play TEXT, current_state TEXT, current_revision INTEGER NOT NULL DEFAULT 0
+        current_play TEXT, current_state TEXT, current_revision INTEGER NOT NULL DEFAULT 0,
+        show_now_playing INTEGER NOT NULL DEFAULT 1
       );
       CREATE INDEX IF NOT EXISTS events_owner ON events(owner, closed_at);
       CREATE TABLE IF NOT EXISTS codes (
@@ -83,12 +84,12 @@ class RequestsStore {
         id TEXT NOT NULL, no INTEGER NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, request_id TEXT,
         PRIMARY KEY(event_id, id), UNIQUE(event_id, no)
       );
-      PRAGMA user_version = 2;
+      PRAGMA user_version = 3;
     `));
-    if (version === 1) this.transaction(() => this.db.exec(`
-      ALTER TABLE pairing_codes ADD COLUMN owner TEXT REFERENCES installations(id);
-      PRAGMA user_version = 2;
-    `));
+    if (version === 1 || version === 2) this.transaction(() => {
+      if (version === 1) this.db.exec('ALTER TABLE pairing_codes ADD COLUMN owner TEXT REFERENCES installations(id)');
+      this.db.exec('ALTER TABLE events ADD COLUMN show_now_playing INTEGER NOT NULL DEFAULT 1; PRAGMA user_version = 3;');
+    });
     this.run('INSERT OR IGNORE INTO service_keys VALUES (?, ?)', 'identity', token(32));
     this.secret = this.get('SELECT value FROM service_keys WHERE name = ?', 'identity').value;
   }
@@ -135,15 +136,13 @@ class RequestsStore {
     });
   }
 
-  authenticate(credential) {
-    const installation = this.get('SELECT id FROM installations WHERE digest = ?', digest(credential));
-    requireValue(installation, 401, 'operator_auth');
-    return installation.id;
+  installationOwner(credential) {
+    return this.get('SELECT id FROM installations WHERE digest = ?', digest(credential))?.id ?? null;
   }
 
   summary(event) {
     return { id: event.id, title: event.title, mode: event.mode, quota: event.quota,
-      maxPending: event.max_pending, allowText: Boolean(event.allow_text), state: event.state,
+      maxPending: event.max_pending, allowText: true, showNowPlaying: Boolean(event.show_now_playing), state: event.state,
       endsAt: event.ends_at, lastSeen: event.last_seen };
   }
 
@@ -174,15 +173,21 @@ class RequestsStore {
       .map(row => this.summary(this.event(row.id, owner)));
   }
 
-  createEvent(owner, settings) {
+  createEvent(credential, settings, allowEnrollment) {
     this.expire();
     return this.transaction(() => {
+      let owner = this.installationOwner(credential);
+      if (!owner) {
+        requireValue(allowEnrollment, 401, 'operator_auth');
+        owner = randomUUID();
+        this.run('INSERT INTO installations VALUES (?, ?)', owner, digest(credential));
+      }
       requireValue(!this.get('SELECT 1 FROM events WHERE owner = ? AND closed_at IS NULL', owner), 409, 'event_exists');
       const id = token(12);
       const lease = token();
-      this.run(`INSERT INTO events (id, owner, title, mode, quota, max_pending, allow_text, lease, ends_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, owner, settings.title, settings.mode, settings.quota,
-      settings.maxPending, Number(settings.allowText), lease, settings.endsAt);
+      this.run(`INSERT INTO events (id, owner, title, mode, quota, max_pending, allow_text, lease, ends_at, show_now_playing)
+        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`, id, owner, settings.title, settings.mode, settings.quota,
+      settings.maxPending, lease, settings.endsAt, Number(settings.showNowPlaying));
       return { event: this.summary(this.get('SELECT * FROM events WHERE id = ?', id)), lease };
     });
   }
@@ -201,16 +206,17 @@ class RequestsStore {
   control(event, action) {
     if (event.state === 'closed' && action === 'close') return this.summary(event);
     requireValue(event.state !== 'closed', 409, 'closed');
-    if (action === 'open') {
-      requireValue(event.allow_text || this.get('SELECT 1 FROM catalogue WHERE event_id = ? LIMIT 1', event.id),
-        409, 'empty_catalogue');
-    }
     this.transaction(() => {
       if (action === 'close') this.closeEvent(event.id);
       else this.run('UPDATE events SET state = ?, last_seen = ? WHERE id = ?',
         action === 'open' ? 'open' : 'paused', this.now(), event.id);
     });
     return this.summary(this.get('SELECT * FROM events WHERE id = ?', event.id));
+  }
+
+  setPlaybackVisibility(event, visible) {
+    this.run('UPDATE events SET show_now_playing = ? WHERE id = ?', Number(visible), event.id);
+    return this.summary({ ...event, show_now_playing: Number(visible) });
   }
 
   publishCatalogue(event, tracks) {
@@ -297,10 +303,11 @@ class RequestsStore {
   publicView(event, browser, ip) {
     const identity = this.identity(event, browser, ip);
     const state = this.availability(event);
-    const current = event.current_play && this.get('SELECT no, title, artist FROM plays WHERE event_id = ? AND id = ?',
+    const showNowPlaying = Boolean(event.show_now_playing);
+    const current = showNowPlaying && event.current_play && this.get('SELECT no, title, artist FROM plays WHERE event_id = ? AND id = ?',
       event.id, event.current_play);
     const showHistory = event.closed_at === null || this.now() - event.closed_at <= DAY;
-    return { id: event.id, title: event.title, mode: event.mode, state, allowText: Boolean(event.allow_text),
+    return { id: event.id, title: event.title, mode: event.mode, state, allowText: true, showNowPlaying,
       authenticated: Boolean(identity), remaining: this.remaining(event.id, identity), lastSeen: event.last_seen,
       current: current ? { ...current, state: event.current_state } : null,
       requests: identity && showHistory ? this.all(`SELECT ${REQUEST_COLUMNS} FROM requests
@@ -323,7 +330,7 @@ class RequestsStore {
       requireValue(identity.key, 503, 'ip_unavailable');
       const track = input.trackId
         ? this.get('SELECT title, artist FROM catalogue WHERE event_id = ? AND id = ?', event.id, input.trackId)
-        : (event.allow_text ? input : null);
+        : input;
       requireValue(track, 409, 'track_unavailable');
       const duplicate = input.trackId
         ? this.get(`SELECT 1 FROM requests WHERE event_id = ? AND track_id = ? AND status IN ${ACTIVE_REQUESTS}`,

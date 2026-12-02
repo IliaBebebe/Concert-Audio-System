@@ -3,21 +3,22 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { once } = require('node:events');
-const { randomUUID } = require('node:crypto');
+const { randomBytes, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { RequestsStore } = require('../store.js');
 const { createRequestsServer } = require('../server.js');
+const { createTrackSuggestions } = require('../suggestions.js');
 const { MusicRequestsClient } = require('../../music-requests-client.js');
 const { CASMusicRequests } = require('../../renderer/music-requests.js');
 
 const ORIGIN = 'https://music.example.test';
 
-async function setup(t) {
+async function setup(t, suggestTracks) {
   let now = Date.now();
   const store = new RequestsStore(':memory:', () => now);
-  const server = createRequestsServer({ store, origin: ORIGIN, trustProxy: true });
+  const server = createRequestsServer({ store, origin: ORIGIN, trustProxy: true, suggestTracks });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -28,12 +29,11 @@ async function setup(t) {
       body: method === 'POST' ? JSON.stringify(body || {}) : undefined });
     return { status: response.status, headers: response.headers, ...(await response.json()) };
   }
-  function guest(event, ip) {
-    let cookie;
+  function guest(event, ip, session = {}) {
     return async (route, body, expectedOrigin = ORIGIN) => {
       const result = await send(`events/${event.id}/${route}`, { body, method: body === undefined ? 'GET' : 'POST',
-        headers: { Origin: expectedOrigin, 'X-CAS-Client-IP': ip, ...(cookie ? { Cookie: cookie } : {}) } });
-      if (result.headers.has('set-cookie')) cookie = result.headers.get('set-cookie').split(';')[0];
+        headers: { Origin: expectedOrigin, 'X-CAS-Client-IP': ip, ...(session.cookie ? { Cookie: session.cookie } : {}) } });
+      if (result.headers.has('set-cookie')) session.cookie = result.headers.get('set-cookie').split(';')[0];
       return result;
     };
   }
@@ -57,6 +57,113 @@ async function setup(t) {
 }
 
 const song = title => ({ title, artist: 'Rehearsal', key: randomUUID() });
+
+const eventSettings = () => ({
+  title: 'Rehearsal', mode: 'code', quota: 1, maxPending: 50, allowText: false, endsAt: Date.now() + 180_000
+});
+
+async function profile(t) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cas-requests-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+test('two new CAS profiles on one network keep simultaneous events isolated', async t => {
+  const qa = await setup(t);
+  const directories = await Promise.all([profile(t), profile(t)]);
+  const clients = directories.map(directory => new MusicRequestsClient({ directory, origin: qa.base }));
+  await Promise.all(clients.map(client => client.execute('enable', { enabled: true })));
+  const settings = eventSettings();
+  const [first, second] = await Promise.all(clients.map(client => client.execute('create', settings)));
+  assert.notEqual(first.event.id, second.event.id);
+  const [firstQr, secondQr] = await Promise.all(clients.map(client => client.execute('qr')));
+  assert.equal(firstQr.url, `${qa.base}/e/${first.event.id}`);
+  assert.equal(secondQr.url, `${qa.base}/e/${second.event.id}`);
+  await assert.rejects(clients[0].execute('attach', { id: second.event.id }), { code: 'event_missing' });
+  await assert.rejects(clients[1].execute('attach', { id: first.event.id }), { code: 'event_missing' });
+  assert.deepEqual((await clients[0].execute('list')).events.map(event => event.id), [first.event.id]);
+  assert.deepEqual((await clients[1].execute('list')).events.map(event => event.id), [second.event.id]);
+  const unknown = { Authorization: `Bearer cas_${randomBytes(24).toString('base64url')}` };
+  assert.equal((await qa.send('cas/events', { method: 'GET', headers: unknown })).status, 401);
+  assert.equal((await qa.send(`cas/events/${first.event.id}/attach`, { headers: unknown })).status, 401);
+  assert.equal(qa.store.get('SELECT count(*) AS total FROM installations').total, 2);
+
+  await Promise.all(clients.map((client, index) => client.execute('catalogue', {
+    tracks: [{ title: `Track ${index + 1}`, path: path.join(directories[index], 'track.wav') }]
+  })));
+  await Promise.all(clients.map(client => client.execute('control', { action: 'open' })));
+  const browser = {};
+  const guestA = qa.guest(first.event, '192.0.2.20', browser);
+  const guestB = qa.guest(second.event, '192.0.2.20', browser);
+  const { codes: [codeA] } = await clients[0].execute('issue-codes', { count: 1, quota: 1 });
+  const { codes: [codeB] } = await clients[1].execute('issue-codes', { count: 1, quota: 2 });
+  assert.equal((await guestA('redeem', { code: codeA.code })).remaining, 1);
+  assert.equal((await guestB('view')).authenticated, false);
+  assert.equal((await guestB('redeem', { code: codeA.code })).error, 'invalid_code');
+  assert.equal((await guestB('redeem', { code: codeB.code })).remaining, 2);
+  const { tracks: [trackA] } = await guestA('catalogue');
+  const { tracks: [trackB] } = await guestB('catalogue');
+  assert.equal(trackA.title, 'Track 1');
+  assert.equal(trackB.title, 'Track 2');
+  const key = randomUUID();
+  assert.equal((await guestA('requests', { key, trackId: trackB.id })).error, 'track_unavailable');
+  const { request: requestA, remaining: remainingA } = await guestA('requests', { key, trackId: trackA.id });
+  const { request: requestB, remaining: remainingB } = await guestB('requests', { key, trackId: trackB.id });
+  assert.deepEqual([requestA.no, requestB.no, remainingA, remainingB], [1, 1, 0, 1]);
+  await assert.rejects(clients[0].execute('decide', { id: requestB.id, action: 'prepare' }), { code: 'request_missing' });
+  const requests = [requestA, requestB];
+  const events = [first.event, second.event];
+  const syncs = await Promise.all(clients.map(async (client, index) => {
+    const request = requests[index];
+    await client.execute('decide', { id: request.id, action: 'prepare' });
+    return client.execute('sync', { eventId: events[index].id, playback: [],
+      queue: [{ id: request.id, deck: 'B', position: index + 2 }] });
+  }));
+  assert.deepEqual(syncs.map(result => result.status.requests.map(row => row.id)), [[requestA.id], [requestB.id]]);
+  assert.equal((await guestA('view')).requests[0].position, 2);
+  assert.equal((await guestB('view')).requests[0].position, 3);
+
+  const playId = randomUUID();
+  await Promise.all(clients.map((client, index) => client.execute('sync', {
+    eventId: events[index].id, queue: [], playback: [{
+      playId, deliveryId: randomUUID(), kind: 'start', requestId: requests[index].id, title: requests[index].title
+    }]
+  })));
+  const [viewA, viewB] = await Promise.all([guestA('view'), guestB('view')]);
+  assert.deepEqual([viewA.current.title, viewA.current.no, viewB.current.title, viewB.current.no], ['Track 1', 1, 'Track 2', 1]);
+  await clients[0].execute('control', { action: 'close' });
+  assert.equal((await guestA('view')).state, 'closed');
+  assert.equal((await guestB('view')).state, 'open');
+});
+
+test('automatic access is saved before creation and recovers after a lost response and restart', async t => {
+  const qa = await setup(t);
+  const directory = await profile(t);
+  const safeStorage = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async value => Buffer.from(value),
+    decryptStringAsync: async value => ({ result: value.toString() })
+  };
+  const original = new MusicRequestsClient({ directory, safeStorage, origin: qa.base, fetcher: async (url, options) => {
+    const response = await fetch(url, options);
+    await response.text();
+    throw new Error('simulated dropped response');
+  } });
+  await original.execute('enable', { enabled: true });
+  assert.equal((await original.execute('status')).hasCredential, false);
+  const settings = eventSettings();
+  await assert.rejects(original.execute('create', settings), { code: 'unreachable' });
+  assert.equal((await original.execute('status')).credentialSaved, true);
+
+  const restarted = new MusicRequestsClient({ directory, safeStorage, origin: qa.base });
+  assert.equal((await restarted.execute('status')).credentialSaved, true);
+  await assert.rejects(restarted.execute('create', settings), { code: 'event_exists' });
+  const { events: [existing] } = await restarted.execute('list');
+  assert.equal(existing.title, settings.title);
+  assert.equal((await restarted.execute('attach', { id: existing.id })).event.id, existing.id);
+  assert.equal(qa.store.get('SELECT count(*) AS total FROM installations').total, 1);
+  assert.equal(qa.store.get('SELECT count(*) AS total FROM events').total, 1);
+});
 
 test('one code shares quota across phones, retries are idempotent and a refund is applied once', async t => {
   const qa = await setup(t);
@@ -142,10 +249,106 @@ test('queue position and playback follow the published deck and confirmed play, 
   assert.equal((await guest('view')).remaining, 1);
 });
 
+test('guests can suggest arbitrary tracks and the operator can hide current playback without hiding requests', async t => {
+  const qa = await setup(t, async query => query === 'Кино' ? [{ title: 'Группа крови', artist: 'Кино' }] : []);
+  const { event, operator } = await qa.event('browser', 2);
+  const guest = qa.guest(event, '192.0.2.21');
+  assert.deepEqual((await guest('catalogue')).tracks, []);
+  assert.deepEqual((await guest('suggestions?q=%D0%9A%D0%B8%D0%BD%D0%BE')).tracks, [{ title: 'Группа крови', artist: 'Кино' }]);
+  const { request } = await guest('requests', { key: randomUUID(), title: 'A song outside either catalogue' });
+  assert.equal(request.no, 1);
+  assert.equal((await guest('view')).showNowPlaying, true);
+
+  await operator('sync', { revision: 1, playback: [{ playId: randomUUID(), kind: 'start', title: 'Opening track' }] });
+  assert.equal((await guest('view')).current.title, 'Opening track');
+  assert.equal((await operator('display', { showNowPlaying: false })).event.showNowPlaying, false);
+  await operator('sync', { revision: 2, playback: [{ playId: randomUUID(), kind: 'start', title: 'Hidden track', artist: 'Hidden artist' }] });
+  const view = await guest('view');
+  assert.equal(view.showNowPlaying, false);
+  assert.equal(view.current, null);
+  assert.equal(view.requests[0].id, request.id);
+  assert.equal(JSON.stringify(view).includes('Hidden track'), false);
+  assert.equal((await operator('display', { showNowPlaying: true })).status, 200);
+  assert.deepEqual((await guest('view')).current, { no: 2, title: 'Hidden track', artist: 'Hidden artist', state: 'playing' });
+});
+
+test('suggestions share cached metadata and use the backup source when MusicBrainz is throttled', async () => {
+  const hosts = [];
+  const suggest = createTrackSuggestions({ fetcher: async url => {
+    hosts.push(url.hostname);
+    if (url.hostname === 'musicbrainz.org') return new Response(null, { status: 503 });
+    const data = [
+      { title: 'Группа крови', artist: { name: 'Кино' }, preview: 'ignored' },
+      { title: 'группа крови', artist: { name: 'КИНО' } }
+    ];
+    assert.equal(url.searchParams.get('q'), 'кино группа');
+    return Response.json({ data });
+  } });
+  const actual = await Promise.all([suggest('Кино Группа'), suggest('кино  группа')]);
+  const expected = [{ title: 'Группа крови', artist: 'Кино' }];
+  assert.deepEqual(actual, [expected, expected]);
+  assert.deepEqual(await suggest('КИНО ГРУППА'), expected);
+  assert.deepEqual(hosts, ['musicbrainz.org', 'api.deezer.com']);
+});
+
+test('upgrading a version 2 database keeps its operator, playlist-free event and visible playback default', async t => {
+  const file = path.join(await profile(t), 'requests.sqlite');
+  const original = new RequestsStore(file);
+  const { credential } = original.pair(original.issuePairingCode());
+  const { event } = original.createEvent(credential, { ...eventSettings(), showNowPlaying: true }, false);
+  original.db.exec('ALTER TABLE events DROP COLUMN show_now_playing; PRAGMA user_version = 2;');
+  original.close();
+
+  const upgraded = new RequestsStore(file);
+  try {
+    const owner = upgraded.installationOwner(credential);
+    const upgradedEvent = upgraded.event(event.id, owner);
+    assert.equal(upgraded.summary(upgradedEvent).showNowPlaying, true);
+    assert.equal(upgraded.control(upgradedEvent, 'open').state, 'open');
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 3);
+  } finally { upgraded.close(); }
+});
+
+test('accepting a text request can resolve a recording in an unloaded playlist before searching online', async () => {
+  const renderer = Object.create(CASMusicRequests.prototype);
+  renderer.app = { decks: { A: { tracks: [] }, B: { tracks: [] } }, config: {} };
+  const track = { title: 'Группа крови', artist: 'Кино', path: 'music.wav' };
+  renderer.api = {
+    getOnlineLibrary: async () => ({ success: true, data: [] }),
+    readDirectory: async () => ({ success: true, data: [{ path: 'playlist' }] }),
+    getPlaylistTracks: async () => ({ success: true, data: [track] }),
+    getAudioTracks: async paths => ({ success: true, data: [{ path: paths[0] }] }),
+    searchOnline: async () => assert.fail('A local recording is already available')
+  };
+  assert.deepEqual(await renderer.resolveTrack({ title: 'группа крови', artist: 'КИНО' }), track);
+});
+
+test('one-click online lookup prepares the matching performer and leaves manual search independent', async () => {
+  const renderer = Object.create(CASMusicRequests.prototype);
+  renderer.app = { decks: { A: { tracks: [] }, B: { tracks: [] } }, config: {} };
+  renderer.onlineLookup = Promise.resolve();
+  const found = { title: 'Under Pressure', artist: 'Queen', path: 'music.m4a' };
+  renderer.api = {
+    getOnlineLibrary: async () => ({ success: true, data: [] }),
+    readDirectory: async () => ({ success: true, data: [] }),
+    searchOnline: async (query, source, independent) => {
+      assert.deepEqual([query, source, independent], ['Queen Under Pressure', 'all', true]);
+      return { success: true, data: { tracks: [
+        { title: 'Under Pressure', artist: 'A different artist', onlineId: 'other' },
+        { title: 'Under Pressure (Official Video)', artist: 'Queen', onlineId: 'wanted' }
+      ] } };
+    },
+    prepareOnlineTrack: async id => {
+      assert.equal(id, 'wanted');
+      return { success: true, data: found };
+    }
+  };
+  assert.deepEqual(await renderer.resolveTrack({ title: 'Under Pressure', artist: 'Queen' }), found);
+});
+
 test('CAS records playback before delivery, and replay after a lost response does not increment the number', async t => {
   const qa = await setup(t);
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cas-requests-'));
-  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const directory = await profile(t);
   let calls = 0;
   let dropSync = false;
   const fetcher = async (url, options) => {
@@ -162,7 +365,7 @@ test('CAS records playback before delivery, and replay after a lost response doe
   assert.equal((await client.execute('status')).enabled, false);
   assert.equal(calls, 0);
   await client.execute('enable', { enabled: true });
-  await client.execute('pair', { code: qa.store.issuePairingCode() });
+  assert.equal(calls, 0);
   const { event } = await client.execute('create', {
     title: 'CAS test', quota: 1, maxPending: 50, mode: 'browser', allowText: true, endsAt: Date.now() + 90_000
   });
