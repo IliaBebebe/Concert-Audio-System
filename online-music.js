@@ -106,7 +106,9 @@ async function fetchJson(url, { signal, headers } = {}) {
 }
 
 function yandexMetadata(item) {
-  return normalizeResult({ id: item?.id, title: item?.title, artist: item?.artists?.map(artist => artist.name).filter(Boolean).join(', '), duration: Number(item?.durationMs) / 1000 }, 'yandex');
+  const version = typeof item?.version === 'string' ? item.version.trim() : '';
+  const title = item?.title && version ? `${item.title} (${version})` : item?.title;
+  return normalizeResult({ id: item?.id, title, artist: item?.artists?.map(artist => artist.name).filter(Boolean).join(', '), duration: Number(item?.durationMs) / 1000 }, 'yandex');
 }
 
 function yandexDownloadUrl(value) {
@@ -121,20 +123,26 @@ function runProcess(binary, args, { signal, onLine = () => {}, timeout = 120000,
     if (signal?.aborted) return reject(new Error('Подготовка отменена'));
     const child = spawn(binary, args, { shell: false, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '', stderr = '', pending = '', failure;
-    const kill = () => {
+    const kill = reason => {
+      if (failure) return;
+      failure = new Error(reason);
+      clearTimeout(timer);
       if (!child.pid) return;
-      if (process.platform === 'win32') execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => { try { child.kill('SIGKILL'); } catch {} });
+      // Do not let a stalled taskkill leave a cancelled download blocking the queue.
+      if (process.platform === 'win32') execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 2500 }, () => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      });
       else { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } }
     };
-    const stop = () => { failure = new Error('Подготовка отменена'); kill(); };
-    const timer = setTimeout(() => { failure = new Error('Источник не ответил вовремя. Повторите попытку'); kill(); }, timeout);
+    const stop = () => kill('Подготовка отменена');
+    const timer = setTimeout(() => kill('Источник не ответил вовремя. Повторите попытку'), timeout);
     signal?.addEventListener('abort', stop, { once: true });
     child.stdout.on('data', data => {
       stdout += data.toString();
       pending += data.toString();
       const lines = pending.split(/\r?\n/); pending = lines.pop();
       lines.forEach(onLine);
-      if (stdout.length > 4 * 1024 * 1024) { failure = new Error('Слишком большой ответ источника'); kill(); }
+      if (stdout.length > 4 * 1024 * 1024) kill('Слишком большой ответ источника');
     });
     child.stderr.on('data', data => { stderr = (stderr + data.toString()).slice(-6000); });
     const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', stop); };
@@ -234,6 +242,12 @@ class OnlineMusic {
         const track = response.status === 'fulfilled' && response.value[index];
         if (track && !seen.has(track.onlineId)) { seen.add(track.onlineId); tracks.push(track); }
       }
+      // Only check the returned IDs. A search must not scan the whole library.
+      await Promise.all(tracks.map(async track => {
+        const cached = await this.get(track.onlineId);
+        if (this.canReuse(cached, track.duration)) track.path = cached.path;
+      }));
+      if (signal.aborted) throw new Error('Поиск отменён');
       for (const track of tracks) this.knownTracks.set(track.onlineId, track);
       while (this.knownTracks.size > 500) this.knownTracks.delete(this.knownTracks.keys().next().value);
       return { tracks, warnings, source: parsed.source };
@@ -299,6 +313,13 @@ class OnlineMusic {
     return { output, metadata };
   }
 
+  canReuse(cached, expectedDuration = 0) {
+    if (!cached) return false;
+    // Older SoundCloud imports could contain only a 30-second preview.
+    if (cached.source === 'soundcloud' && !cached.fullAudioValidated && cached.duration <= 35) return false;
+    return expectedDuration <= cached.duration + Math.max(2, expectedDuration * .05);
+  }
+
   prepare(id, onProgress = () => {}) {
     if (typeof id !== 'string' || !TRACK_ID.test(id)) return Promise.reject(new Error('Некорректный ID трека'));
     if (this.tasks.has(id)) return Promise.reject(new Error('Этот трек уже подготавливается'));
@@ -306,16 +327,26 @@ class OnlineMusic {
     const controller = new AbortController();
     this.tasks.set(id, controller);
     onProgress({ id, stage: 'queued' });
-    const task = this.tail.then(async () => {
+    // Release a queued cancellation immediately, without advancing the running job.
+    let cancelQueued;
+    const waiting = new Promise((_, reject) => {
+      cancelQueued = () => {
+        this.tasks.delete(id);
+        reject(new Error('Подготовка отменена'));
+      };
+      controller.signal.addEventListener('abort', cancelQueued, { once: true });
+    });
+    // A local file must be playable while an unrelated network request is in flight.
+    const previous = this.tail;
+    const task = (async () => {
       if (controller.signal.aborted) throw new Error('Подготовка отменена');
       const source = trackSource(id);
       const cached = await this.get(id);
-      // Older imports could save a SoundCloud preview whose own metadata says 30s.
-      // Retry those after login; preserve the old file until a full replacement succeeds.
-      const suspectPreview = source === 'soundcloud' && cached && !cached.fullAudioValidated && cached.duration <= 35;
-      const expectedDuration = this.knownTracks.get(id)?.duration || 0;
-      const shorterThanSearch = cached && expectedDuration > cached.duration + Math.max(2, expectedDuration * .05);
-      if (cached && !suspectPreview && !shorterThanSearch) return cached;
+      if (controller.signal.aborted) throw new Error('Подготовка отменена');
+      if (this.canReuse(cached, this.knownTracks.get(id)?.duration)) return cached;
+      await previous;
+      controller.signal.removeEventListener('abort', cancelQueued);
+      if (controller.signal.aborted) throw new Error('Подготовка отменена');
       const folder = path.join(this.root, `job-${id}`);
       await fs.mkdir(folder, { recursive: true });
       const signal = controller.signal;
@@ -353,9 +384,13 @@ class OnlineMusic {
         await fs.rename(path.join(folder, 'ready.json'), path.join(this.root, `${id}.json`));
         return this.get(id);
       } finally { await fs.rm(folder, { recursive: true, force: true }); }
-    }).finally(() => this.tasks.delete(id));
-    this.tail = task.catch(() => {});
-    return task;
+    })().finally(() => {
+      controller.signal.removeEventListener('abort', cancelQueued);
+      if (this.tasks.get(id) === controller) this.tasks.delete(id);
+    });
+    // Finishing a cache hit must not let a later download overtake a running one.
+    this.tail = Promise.allSettled([previous, task]).then(() => {});
+    return Promise.race([task, waiting]);
   }
 }
 

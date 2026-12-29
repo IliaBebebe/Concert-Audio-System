@@ -289,6 +289,9 @@ class CASShellController {
                 case 'open-settings':
                     this.app.workspaces?.activateSettings();
                     break;
+                case 'open-guide':
+                    this.app.guide?.open('start', actionBtn.closest('.cas-menu-item')?.querySelector('.cas-menu-trigger'));
+                    break;
                 case 'change-folder':
                     this.app.changeMusicFolder();
                     break;
@@ -415,6 +418,7 @@ class CASShellController {
         }
 
         const textSpan = statusElement.querySelector('.status-indicator-text');
+        statusElement.title = message;
         if (textSpan) {
             textSpan.textContent = message;
         } else {

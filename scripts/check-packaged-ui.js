@@ -8,7 +8,9 @@ const resources = process.argv[2] || (process.platform === 'win32' ? 'release/wi
 const archive = path.join(resources, 'app.asar');
 const rendererModules = fs.readdirSync(path.join(__dirname, '..', 'renderer'))
     .filter(file => file.endsWith('.js')).map(file => `renderer/${file}`);
-const files = ['main.js', 'preload.js', 'index.html', 'renderer.js', ...rendererModules, 'workspaces.js', 'styles.css', 'console.css', 'online-music.js', 'online-accounts.js', 'online-ui.js', 'welcome.html', 'welcome.js', 'welcome.css',
+const guideImages = fs.readdirSync(path.join(__dirname, '..', 'assets', 'guide'))
+    .filter(file => file.endsWith('.png')).map(file => `assets/guide/${file}`);
+const files = ['main.js', 'preload.js', 'index.html', 'renderer.js', ...rendererModules, ...guideImages, 'workspaces.js', 'styles.css', 'console.css', 'online-music.js', 'online-accounts.js', 'online-ui.js', 'welcome.html', 'welcome.js', 'welcome.css',
     'assets/app-icon.png', 'assets/cas-logo-transparent.png', 'assets/fonts/manrope-regular.ttf', 'assets/fonts/manrope-bold.ttf', 'assets/fonts/Manrope-OFL.txt',
     'assets/lucide.min.js', 'remote-server.js', 'qr-generator.js', 'music-requests-client.js', 'remote-client/index.html', 'remote-client/remote.js', 'remote-client/remote.css'];
 for (const file of files) {

@@ -346,6 +346,34 @@ test('one-click online lookup prepares the matching performer and leaves manual 
   assert.deepEqual(await renderer.resolveTrack({ title: 'Under Pressure', artist: 'Queen' }), found);
 });
 
+test('one-click lookup matches an exact remix credited to multiple artists', async () => {
+  const renderer = Object.create(CASMusicRequests.prototype);
+  renderer.app = { decks: { A: { tracks: [] }, B: { tracks: [] } }, config: {} };
+  renderer.onlineLookup = Promise.resolve();
+  const found = { title: 'Warrior (Amice Remix)', artist: 'THK, Pacha Man, Amice', path: 'music.m4a' };
+  const attempted = [];
+  renderer.api = {
+    getOnlineLibrary: async () => ({ success: true, data: [] }),
+    readDirectory: async () => ({ success: true, data: [] }),
+    searchOnline: async () => ({ success: true, data: { tracks: [
+      { title: 'THK & Pacha Man - Warrior', artist: 'Bang Record', onlineId: 'original' },
+      { title: 'THK & Pacha Man - Warrior (Amice Extended Mix)', artist: 'Bang Record', onlineId: 'extended' },
+      { title: found.title, artist: 'THK Orchestra, Pacha Man', onlineId: 'different-artist' },
+      { title: 'THK & Pacha Man - Warrior (Amice Remix)', artist: 'Bang Record', onlineId: 'video' },
+      { title: found.title, artist: found.artist, onlineId: 'recording' }
+    ] } }),
+    prepareOnlineTrack: async id => {
+      attempted.push(id);
+      return id === 'recording' ? { success: true, data: found } : { success: false };
+    }
+  };
+  const request = { title: found.title, artist: 'THK' };
+  assert.deepEqual(await renderer.resolveTrack(request), found);
+  assert.deepEqual(attempted, ['video', 'recording']);
+  renderer.api.prepareOnlineTrack = async () => ({ success: false });
+  await assert.rejects(renderer.resolveTrack(request), { code: 'track_download_failed' });
+});
+
 test('CAS records playback before delivery, and replay after a lost response does not increment the number', async t => {
   const qa = await setup(t);
   const directory = await profile(t);

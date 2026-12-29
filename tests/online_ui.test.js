@@ -128,3 +128,94 @@ test('prepared audio keeps the captured target and untrusted titles are rendered
   assert.match(panel.rows.get(track.onlineId).origin.textContent, /Сохранён в CAS/);
   assert.equal(panel.rows.get(track.onlineId).actions.children[0].disabled, false);
 });
+
+test('download alone leaves both decks and the current play intent untouched', async () => {
+  const track = { onlineId: 'soundcloud-100', title: 'Вечер', source: 'soundcloud', artist: 'Маяк' };
+  const { panel, elements, captured, inserted } = panelFixture({
+    searchOnline: async () => ({ success: true, data: { tracks: [track] } }),
+    prepareOnlineTrack: async id => ({ success: true, data: { ...track, path: '/saved/' + id } })
+  });
+  assert.equal(elements.onlineResults.children.length, 0);
+  assert.equal(elements.onlineToolbar.hidden, true);
+  elements.onlineQuery.value = 'Вечер';
+  await panel.search();
+  assert.equal(elements.onlineToolbar.hidden, false);
+  const row = panel.rows.get(track.onlineId);
+  await row.download.emit('click');
+  assert.equal(row.download.hidden, true);
+  assert.equal(captured.length, 0);
+  assert.equal(inserted.length, 0);
+  assert.match(elements.onlineStatus.textContent, /Сохранённых/);
+  await row.queue.emit('click');
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0][2], false);
+});
+
+test('a protected saved file indicates which deck and pad still use it', async () => {
+  const { panel, mixer, elements } = panelFixture();
+  const track = { onlineId: 'soundcloud-123', path: '/saved/example.m4a' };
+  mixer.decks.B.tracks.push(track);
+  mixer.soundEffects.set(2, { path: track.path });
+  await panel.remove(track);
+  assert.match(elements.onlineStatus.textContent, /деке B/);
+  assert.match(elements.onlineStatus.textContent, /пэд 3/);
+  assert.equal(panel.removing.size, 0);
+});
+
+test('a completed download updates the open library and keeps its current filter', async () => {
+  const track = { onlineId: 'yandexmusic-1', title: 'Лёд', artist: 'Свет', source: 'yandex' };
+  const saved = [];
+  let finish;
+  const { panel, elements } = panelFixture({
+    getOnlineLibrary: async () => ({ success: true, data: [...saved] }),
+    prepareOnlineTrack: () => new Promise(resolve => { finish = resolve; })
+  });
+  const pending = panel.prepare(track, false, { downloadOnly: true });
+  await panel.showLibrary();
+  elements.onlineLibraryQuery.value = 'ЛЕД свет';
+  await elements.onlineLibraryQuery.emit('input');
+  saved.push({ ...track, path: '/saved/track.m4a' });
+  finish({ success: true, data: saved[0] });
+  await pending;
+  assert.equal(panel.rows.size, 1);
+  assert.equal(elements.onlineLibraryQuery.value, 'ЛЕД свет');
+  elements.onlineLibraryQuery.value = 'другой трек';
+  await elements.onlineLibraryQuery.emit('input');
+  assert.equal(panel.rows.size, 0);
+  await elements.onlineResults.querySelectorAll('button')[0].emit('click');
+  assert.equal(panel.rows.size, 1);
+  assert.equal(elements.onlineLibraryQuery.value, '');
+});
+
+test('a link does not change the default search service and editing a query clears stale results', async () => {
+  const { panel, elements } = panelFixture({
+    searchOnline: async () => ({ success: true, data: { source: 'youtube', tracks: [] } })
+  });
+  panel.selectSource('yandex');
+  elements.onlineQuery.value = 'https://youtu.be/01234567890';
+  await panel.search();
+  assert.equal(panel.source, 'yandex');
+  assert.equal(elements.onlineResults.children[0].children[0].textContent, 'Ничего не найдено');
+  elements.onlineQuery.value = 'новое название';
+  await elements.onlineQuery.emit('input');
+  assert.equal(elements.onlineResults.children.length, 0);
+  assert.equal(elements.onlineToolbar.hidden, true);
+});
+
+test('typing over a pending search invalidates late replies without cancelling downloads', async () => {
+  let resolveSearch, cancelled = 0;
+  const { panel, elements } = panelFixture({
+    searchOnline: () => new Promise(resolve => { resolveSearch = resolve; }),
+    cancelOnlineSearch: async () => { cancelled++; }
+  });
+  elements.onlineQuery.value = 'old';
+  const pending = panel.search();
+  elements.onlineQuery.value = 'new';
+  await elements.onlineQuery.emit('input');
+  resolveSearch({ success: true, data: { tracks: [{ title: 'Old', onlineId: 'old' }] } });
+  await pending;
+  assert.equal(cancelled, 1);
+  assert.equal(panel.searchBusy, false);
+  assert.equal(panel.rows.size, 0);
+  assert.equal(elements.onlineSearchButton.type, 'submit');
+});

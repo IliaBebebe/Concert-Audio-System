@@ -164,6 +164,7 @@ class CASStorageController {
                 }
             }
             if (data.musicFolder === this.app.config?.musicFolder && data.decks && typeof data.decks === 'object') {
+                let onlineLibrary;
                 await Promise.all(['A', 'B'].map(async deckId => {
                     const saved = data.decks[deckId];
                     if (!saved?.playlist || (typeof saved.playlist.path !== 'string' && !Array.isArray(saved.onlineTrackIds))) return;
@@ -186,11 +187,14 @@ class CASStorageController {
                                 ? await window.electronAPI.getPlaylistTracks(saved.playlist.path)
                                 : { success: true, data: [] };
                         }
-                        if (Array.isArray(saved.onlineTrackIds) && window.electronAPI.getOnlineLibrary) {
-                            const library = await window.electronAPI.getOnlineLibrary();
+                        if (Array.isArray(saved.onlineTrackIds) && saved.onlineTrackIds.length && window.electronAPI.getOnlineLibrary) {
+                            onlineLibrary ||= window.electronAPI.getOnlineLibrary();
+                            const library = await onlineLibrary;
                             if (library.success) {
                                 const ids = new Set(saved.onlineTrackIds);
-                                result.data = [...(result.data || []), ...library.data.filter(track => ids.has(track.onlineId))];
+                                // Keep editable track state independent between the two decks.
+                                const imported = library.data.filter(track => ids.has(track.onlineId)).map(track => ({ ...track }));
+                                result.data = [...(result.data || []), ...imported];
                                 result.success = true;
                             }
                         }

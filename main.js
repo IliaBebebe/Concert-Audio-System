@@ -213,6 +213,11 @@ function applyTrackMetadataOverride(track, override) {
   return result;
 }
 
+function applyOnlineMetadata(track, config) {
+  const key = getTrackMetadataKey(track.path, getOnlineMusic().root);
+  return applyTrackMetadataOverride(track, config.trackMetadataOverrides[key]);
+}
+
 function queueWrite(queueName, operation) {
   const queued = queueName === 'config'
     ? configWriteQueue.then(operation, operation)
@@ -995,12 +1000,16 @@ for (const [channel, action] of Object.entries({
   'online-search-cancel': () => { getOnlineMusic().cancelSearch(); return true; },
   'online-library': async () => {
     const config = await loadConfig();
-    return (await getOnlineMusic().list()).map(track => applyTrackMetadataOverride(track, config.trackMetadataOverrides[getTrackMetadataKey(track.path, getOnlineMusic().root)]));
+    return (await getOnlineMusic().list()).map(track => applyOnlineMetadata(track, config));
   },
   'online-remove': (_event, id) => getOnlineMusic().remove(id),
-  'online-prepare': (event, id) => getOnlineMusic().prepare(id, progress => {
-    if (!event.sender.isDestroyed()) event.sender.send('online-progress', progress);
-  }),
+  'online-prepare': async (event, id) => {
+    const track = await getOnlineMusic().prepare(id, progress => {
+      if (!event.sender.isDestroyed()) event.sender.send('online-progress', progress);
+    });
+    if (!track) throw new Error('Не удалось открыть сохранённый трек. Повторите загрузку.');
+    return applyOnlineMetadata(track, await loadConfig());
+  },
   'online-cancel': (_event, id) => { getOnlineMusic().cancel(id); return true; },
   'online-open-library': async () => {
     await getOnlineMusic().initialize();

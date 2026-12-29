@@ -19,6 +19,7 @@
         invalid_data: 'Проверьте параметры. Время завершения должно быть в пределах двух суток.',
         closed: 'Мероприятие завершено.',
         track_unavailable: 'Запись не найдена. Добавьте её в медиатеку CAS или отклоните заявку.',
+        track_download_failed: 'Не удалось получить полную запись. Проверьте доступ в «Музыке онлайн» или добавьте файл в медиатеку CAS.',
         duplicate: 'Эта запись уже стоит в очереди по другой заявке.',
         target_changed: 'Подборка целевой деки изменилась. Выберите деку и повторите добавление.',
         storage_failed: 'CAS не смог сохранить очередь. Проверьте доступ к профилю и повторите добавление.',
@@ -40,19 +41,29 @@
     const comparable = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/ё/g, 'е')
         .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
+    function artistMatches(credits, requestedArtist) {
+        return comparable(credits) === requestedArtist || credits.split(/[,;]|\s+(?:&|x|×|feat\.?|ft\.?)\s+/iu)
+            .some(artist => comparable(artist) === requestedArtist);
+    }
+
     function trackMatches(track, request, allowUnknownArtist = false) {
         const requestedTitle = comparable(request.title);
         const requestedArtist = comparable(request.artist);
-        const artist = comparable(track.artist);
-        const names = [track.title, track.name].filter(Boolean).map(name => comparable(
-            String(name).replace(/\s*[\[(]official(?: music)? (?:audio|video)[\])]\s*$/i, '')
-        ));
+        const credits = String(track.artist ?? '');
+        const artist = comparable(credits);
+        const names = [track.title, track.name].filter(Boolean)
+            .map(name => String(name).replace(/\s*[\[(]official(?: music)? (?:audio|video)[\])]\s*$/i, ''));
+        const titles = names.map(comparable);
         if (!requestedTitle) return false;
-        if (!requestedArtist) return names.some(title => title === requestedTitle ||
+        if (!requestedArtist) return titles.some(title => title === requestedTitle ||
             (artist && (artist + ' ' + title === requestedTitle || title + ' ' + artist === requestedTitle)));
-        if (names.includes(requestedArtist + ' ' + requestedTitle) || names.includes(requestedTitle + ' ' + requestedArtist)) return true;
+        if (titles.includes(requestedArtist + ' ' + requestedTitle) || titles.includes(requestedTitle + ' ' + requestedArtist)) return true;
         const unknownArtist = !artist || artist === 'неизвестный исполнитель';
-        return names.includes(requestedTitle) && (artist === requestedArtist || (allowUnknownArtist && unknownArtist));
+        if (titles.includes(requestedTitle) && (artistMatches(credits, requestedArtist) || (allowUnknownArtist && unknownArtist))) return true;
+        return names.some(name => {
+            const parts = /^(.+?)\s+[-–—]\s+(.+)$/.exec(name);
+            return parts && comparable(parts[2]) === requestedTitle && artistMatches(parts[1], requestedArtist);
+        });
     }
 
     class CASMusicRequests {
@@ -407,7 +418,7 @@
                 const prepared = await this.api.prepareOnlineTrack(track.onlineId);
                 if (prepared.success && prepared.data?.path) return prepared.data;
             }
-            throw error('track_unavailable');
+            throw error(matches.length ? 'track_download_failed' : 'track_unavailable');
         }
 
         insertTrack(track, target, request, eventId) {

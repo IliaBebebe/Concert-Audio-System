@@ -26,7 +26,11 @@ class CASControlsController {
         this.app.onClick('openOnlineSearch', () => {
             revealDetachedBlock('tracks');
             const panel = document.getElementById('onlineMusicPanel');
-            if (panel) panel.open = true;
+            if (panel) {
+                panel.open = true;
+                const browser = panel.closest?.('.deck-browser');
+                if (browser) browser.scrollTop = 0;
+            }
             if (this.app.onlinePanel?.view === 'library') this.app.onlinePanel.showSearch();
             document.getElementById('onlineQuery')?.focus();
         });
@@ -335,57 +339,17 @@ class CASControlsController {
     }
 
     handleVolumeWheel(event) {
-        const volumeSection = document.querySelector('.volume-section');
-        if (!volumeSection) return;
-
-        const rect = volumeSection.getBoundingClientRect();
-        const isOverVolume = (
-            event.clientX >= rect.left &&
-            event.clientX <= rect.right &&
-            event.clientY >= rect.top &&
-            event.clientY <= rect.bottom
-        );
-
-        if (!isOverVolume) return;
-
-        const musicControl = document.querySelector('.volume-control:first-of-type');
-        const effectsControl = document.querySelector('.volume-control:last-of-type');
-
-        let targetVolume = null;
-        let isMusic = false;
-
-        if (musicControl) {
-            const musicRect = musicControl.getBoundingClientRect();
-            if (event.clientY >= musicRect.top && event.clientY <= musicRect.bottom) {
-                isMusic = true;
-                targetVolume = this.app.musicVolume;
-            }
-        }
-
-        if (!isMusic && effectsControl) {
-            const effectsRect = effectsControl.getBoundingClientRect();
-            if (event.clientY >= effectsRect.top && event.clientY <= effectsRect.bottom) {
-                isMusic = false;
-                targetVolume = this.app.effectsVolume;
-            }
-        }
-
-        if (targetVolume === null) return;
+        const control = event.target?.closest?.('.volume-control');
+        const slider = control?.querySelector('#musicVolume, #effectsVolume');
+        if (!slider || !event.deltaY || event.ctrlKey || event.metaKey) return;
 
         event.preventDefault();
-
-        const delta = event.deltaY > 0 ? -0.01 : 0.01;
-        const newVolume = Math.max(0, Math.min(1, targetVolume + delta));
-
-        if (isMusic) {
-            this.app.setMusicVolume(newVolume);
-            const musicSlider = document.getElementById('musicVolume');
-            if (musicSlider) musicSlider.value = newVolume * 100;
-        } else {
-            this.app.setEffectsVolume(newVolume);
-            const effectsSlider = document.getElementById('effectsVolume');
-            if (effectsSlider) effectsSlider.value = newVolume * 100;
-        }
+        const isMusic = slider.id === 'musicVolume';
+        const volume = isMusic ? this.app.musicVolume : this.app.effectsVolume;
+        const next = Math.max(0, Math.min(1, volume - Math.sign(event.deltaY) * 0.01));
+        if (isMusic) this.app.setMusicVolume(next);
+        else this.app.setEffectsVolume(next);
+        slider.value = Math.round(next * 100);
     }
 
     initSettingsUI() {
@@ -467,6 +431,7 @@ class CASControlsController {
             volNormEnabled.addEventListener('change', (e) => {
                 this.app.audioSettings.volumeNormalizationEnabled = e.target.checked;
                 this.app.applyStabilizerSettings();
+                this.app.syncSettingsUI();
                 this.app.saveStoredData();
             });
         }
@@ -482,9 +447,7 @@ class CASControlsController {
 
         const changeFolderBtn = document.getElementById('settingsChangeFolderBtn');
         if (changeFolderBtn) {
-            changeFolderBtn.addEventListener('click', () => {
-                document.getElementById('chooseMusicFolder')?.click();
-            });
+            changeFolderBtn.addEventListener('click', () => this.app.changeMusicFolder());
         }
 
         const clearCacheBtn = document.getElementById('settingsClearCacheBtn');
@@ -539,8 +502,7 @@ class CASControlsController {
         const trimOptions = document.getElementById('trimSilenceOptions');
         if (trimOptions) {
             trimOptions.classList.toggle('is-disabled', !s.trimSilenceEnabled);
-            trimOptions.style.opacity = '';
-            trimOptions.style.pointerEvents = '';
+            for (const control of trimOptions.querySelectorAll('input, select')) control.disabled = !s.trimSilenceEnabled;
         }
 
         const trimStart = document.getElementById('settingTrimSilenceStart');
@@ -565,8 +527,7 @@ class CASControlsController {
         const volStabOptions = document.getElementById('volumeStabilizationOptions');
         if (volStabOptions) {
             volStabOptions.classList.toggle('is-disabled', !s.volumeStabilizationEnabled);
-            volStabOptions.style.opacity = '';
-            volStabOptions.style.pointerEvents = '';
+            for (const control of volStabOptions.querySelectorAll('input, select')) control.disabled = !s.volumeStabilizationEnabled;
         }
 
         const volStabMode = document.getElementById('settingVolumeStabilizationMode');
@@ -576,7 +537,10 @@ class CASControlsController {
         if (volNormEnabled) volNormEnabled.checked = Boolean(s.volumeNormalizationEnabled);
 
         const volTargetLevel = document.getElementById('settingVolumeTargetLevel');
-        if (volTargetLevel) volTargetLevel.value = String(s.volumeTargetLevel || -14);
+        if (volTargetLevel) {
+            volTargetLevel.value = String(s.volumeTargetLevel || -14);
+            volTargetLevel.disabled = !s.volumeStabilizationEnabled || !s.volumeNormalizationEnabled;
+        }
     }
 }
 

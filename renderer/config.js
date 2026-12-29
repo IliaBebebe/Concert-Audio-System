@@ -61,6 +61,12 @@ const CAS_CONFIG = Object.freeze({
 
 const CAS_SILENT_SAMPLES = Object.freeze([]);
 
+const trackPlural = new Intl.PluralRules('ru');
+function formatTrackCount(count) {
+    const form = trackPlural.select(count);
+    return count + ' ' + (form === 'one' ? 'трек' : form === 'few' ? 'трека' : 'треков');
+}
+
 const CAS_LOGGER = {
     debug(...args) {
         if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'development') {
@@ -73,5 +79,5 @@ const CAS_LOGGER = {
 };
 
 
-    return { CAS_CONFIG, CAS_SILENT_SAMPLES, CAS_LOGGER };
+    return { CAS_CONFIG, CAS_SILENT_SAMPLES, CAS_LOGGER, formatTrackCount };
 });

@@ -8,7 +8,7 @@
         Object.assign(root.CASRenderer ||= {}, factory(root.CASRenderer));
     }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function(dependencies) {
-const { CASDeckManager } = dependencies;
+const { CASDeckManager, formatTrackCount } = dependencies;
 
 // Deck views, queue selection, filtering and drag-and-drop transfers.
 class CASDecksController {
@@ -460,7 +460,7 @@ class CASDecksController {
     insertOnlineTrack(track, target, autoplay = false) {
         const deck = this.decks[target.deckId];
         if (!deck || deck.tracks !== target.tracks || this.app.playlistRequestId[target.deckId] !== target.requestId) return false;
-        if (autoplay && (this.app.onlinePlayIntent || 0) !== target.playIntent) return false;
+        if (autoplay && (this.app.isCrossfading || (this.app.onlinePlayIntent || 0) !== target.playIntent)) return false;
         let index = deck.tracks.findIndex(item => item.path === track.path);
         if (index < 0) { index = deck.tracks.length; deck.tracks.push(track); }
         if (!deck.playlist) deck.playlist = { name: 'Моя очередь', path: null };
@@ -470,10 +470,9 @@ class CASDecksController {
         this.app.saveStoredData();
         if (autoplay) {
             // Keep outgoing audio alive until the local incoming player starts, even with fades disabled.
-            if (this.app.isPlaying && !this.app.isPaused && !this.app.isCrossfading && this.app.musicPlayer && this.app.musicPlayerTrack !== track) {
+            if (this.app.isPlaying && !this.app.isPaused && this.app.musicPlayer && this.app.musicPlayerTrack !== deck.tracks[index]) {
                 this.app.startCrossfadeTo(target.deckId, index, { onlineHandoff: true });
-            } else if (!this.app.isCrossfading) this.app.playTrackInDeck(target.deckId, index);
-            else return false;
+            } else this.app.playTrackInDeck(target.deckId, index);
         }
         return true;
     }
@@ -574,7 +573,7 @@ class CASDecksController {
         }
         if (countA) {
             const total = this.decks.A.tracks?.length || 0;
-            countA.textContent = `${total} треков`;
+            countA.textContent = formatTrackCount(total);
         }
 
         if (nameB) {
@@ -582,7 +581,7 @@ class CASDecksController {
         }
         if (countB) {
             const total = this.decks.B.tracks?.length || 0;
-            countB.textContent = `${total} треков`;
+            countB.textContent = formatTrackCount(total);
         }
 
         if (colA) colA.classList.toggle('active', this.app.activeDeck === 'A');

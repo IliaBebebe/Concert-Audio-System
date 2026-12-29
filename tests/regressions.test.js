@@ -51,6 +51,62 @@ function mixerFixture(t) {
   return { mixer, players };
 }
 
+test('a saved track retains the provider artist if file tags are missing or unreadable', t => {
+  const { mixer } = mixerFixture(t);
+  const track = { onlineId: '01234567890', artist: 'Маяк' };
+  mixer.applyTrackMetadata(track, { success: true, data: { artist: null } });
+  assert.equal(track.artist, 'Маяк');
+  mixer.applyTrackMetadata(track, { success: false });
+  assert.equal(track.artist, 'Маяк');
+  mixer.applyTrackMetadata(track, { success: true, data: { artist: 'Студия' } });
+  assert.equal(track.artist, 'Студия');
+});
+
+test('the settings folder button invokes the same folder picker as the menu', t => {
+  const { mixer } = mixerFixture(t);
+  let click, calls = 0;
+  global.document.getElementById = id => id === 'settingsChangeFolderBtn'
+    ? { addEventListener(name, callback) { if (name === 'click') click = callback; } } : null;
+  mixer.changeMusicFolder = () => { calls++; };
+  mixer.initSettingsUI();
+  click();
+  assert.equal(calls, 1);
+});
+
+test('wheel events affect only the targeted mixer channel and leave page scrolling alone', t => {
+  const { mixer } = mixerFixture(t);
+  mixer.effectsVolume = 0.6;
+  mixer.setMusicVolume = level => { mixer.musicVolume = level; };
+  mixer.setEffectsVolume = level => { mixer.effectsVolume = level; };
+  const slider = { id: 'effectsVolume' };
+  const target = { closest: selector => selector === '.volume-control' ? { querySelector: () => slider } : null };
+  let handled = 0;
+  const event = { target, deltaY: 10, preventDefault() { handled++; } };
+  mixer.handleVolumeWheel(event);
+  assert.equal(mixer.effectsVolume, 0.59);
+  assert.equal(slider.value, 59);
+  assert.equal(mixer.musicVolume, 0.7);
+  mixer.handleVolumeWheel({ ...event, target: { closest: () => null } });
+  mixer.handleVolumeWheel({ ...event, ctrlKey: true });
+  assert.equal(handled, 1);
+});
+
+test('a failed remote toggle reverts the switch and reports the failure', async t => {
+  const { mixer } = mixerFixture(t);
+  let change, refreshed = false;
+  const toggle = { checked: true, addEventListener(name, callback) { if (name === 'change') change = callback; } };
+  const message = {};
+  global.document.getElementById = id => ({ remoteServerToggle: toggle, remoteToggleError: message })[id];
+  global.window.electronAPI.toggleRemoteServer = async () => ({ success: false });
+  mixer.refreshRemoteControlStatus = async () => { refreshed = true; };
+  mixer.setupRemoteControlDialog();
+  await change({ target: toggle });
+  assert.equal(toggle.checked, false);
+  assert.equal(toggle.disabled, false);
+  assert.match(message.textContent, /Не удалось включить/);
+  assert.ok(refreshed);
+});
+
 test('playing a cued track reuses its player and preserves seek position', t => {
   const { mixer, players } = mixerFixture(t);
   mixer.loadTrack(0, { deckId: 'A' });
@@ -505,11 +561,21 @@ test('mixed and online-only decks restore imported IDs in saved order without au
   mixer.config = { musicFolder: 'music' };
   mixer.updateCrossfadeControls = () => {};
   window.electronAPI.getPlaylistTracks = async () => ({ success: true, data: [{ path: 'A0.wav' }] });
-  window.electronAPI.getOnlineLibrary = async () => ({ success: true, data: [{ onlineId: 'aqz-KE-bpKQ', path: 'online.m4a' }] });
+  let libraryReads = 0;
+  window.electronAPI.getOnlineLibrary = async () => {
+    libraryReads++;
+    return { success: true, data: [{ onlineId: 'aqz-KE-bpKQ', path: 'online.m4a' }] };
+  };
   await mixer.loadStoredData();
+  assert.equal(libraryReads, 1);
+  assert.notEqual(mixer.decks.A.tracks[0], mixer.decks.B.tracks[0]);
   assert.deepEqual(mixer.decks.A.tracks.map(track => track.path), ['online.m4a', 'A0.wav']);
   assert.equal(mixer.decks.B.tracks[0].onlineId, 'aqz-KE-bpKQ');
   assert.equal(mixer.isPlaying, false);
+  data.decks.A.onlineTrackIds = [];
+  data.decks.B.onlineTrackIds = [];
+  await mixer.loadStoredData();
+  assert.equal(libraryReads, 1);
 });
 
 test('online handoff with fades disabled keeps outgoing sound until incoming onplay and starts at master volume', t => {

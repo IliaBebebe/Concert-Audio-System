@@ -34,6 +34,11 @@ async function main() {
   }
   const files = ['01 Проверка # 100%.wav', '02 Finale.wav'];
   for (const name of files) await fs.writeFile(path.join(playlist, name), wav);
+  // Only test lookup and metadata on this cache entry. Playback uses the WAV files above.
+  const saved = path.join(profile, 'online-library');
+  await fs.mkdir(saved);
+  await fs.writeFile(path.join(saved, 'yandexmusic-1.m4a'), wav);
+  await fs.writeFile(path.join(saved, 'yandexmusic-1.json'), JSON.stringify({ title: 'Cached', duration: 12 }));
   await fs.writeFile(path.join(profile, 'config.json'), JSON.stringify({ musicFolder: library, firstRun: false,
     trackMetadataOverrides: { [`Playlist/${files[0]}`]: { title: 'Native start marker', startOffset: 3.5 } } }));
   const savedDeck = { playlist: { name: 'Playlist', path: playlist }, trackOrder: files.map(name => path.join(playlist, name)), currentTrackPath: path.join(playlist, files[0]) };
@@ -112,6 +117,40 @@ async function main() {
     assert.ok(state.badges.length === 2 && state.badges.every(Boolean));
     assert.ok(state.search.every(Boolean)); assert.deepEqual(state.volumes, [.42, .36]);
     assert.equal(state.pads, 12); assert.deepEqual(state.errors, []);
+    assert.deepEqual(await evaluate(`(async () => {
+      const api = window.electronAPI;
+      const [track] = (await api.getOnlineLibrary()).data;
+      const change = await api.saveTrackMetadata(track.path, { title: 'Updated', startOffset: 2.5 });
+      const prepared = (await api.prepareOnlineTrack(track.onlineId)).data;
+      return [change.success, prepared.title, prepared.startOffset];
+    })()`), [true, 'Updated', 2.5]);
+    const guide = await evaluate(`(async () => {
+      const get = id => document.getElementById(id);
+      get('openSettings').click();
+      document.querySelector('.settings-guide-btn').click();
+      const search = get('guideSearch');
+      const opened = get('guideDialog').open && document.activeElement === search;
+      const pictures = new Set();
+      const buttons = [...get('guideTopics').querySelectorAll('button')];
+      for (const button of buttons) {
+        button.click();
+        for (const image of get('guideArticle').querySelectorAll('img')) {
+          await image.decode();
+          if (image.alt && image.naturalWidth) pictures.add(image.src);
+        }
+      }
+      search.value = 'пульт';
+      search.dispatchEvent(new Event('input'));
+      const selected = get('guideTopics').querySelector('[aria-current]').textContent;
+      get('guideArticle').querySelector('.guide-picture').click();
+      const zoomed = get('guideZoom').open;
+      get('guideZoom').close();
+      get('guideDialog').close();
+      get('closeSettingsBtn').click();
+      return { opened, count: buttons.length, pictures: pictures.size, selected, zoomed };
+    })()`);
+    assert.ok(guide.opened && guide.zoomed && guide.count >= 14 && guide.pictures >= 19);
+    assert.equal(guide.selected, 'Мобильный пульт');
     await evaluate(`document.getElementById('onlineAccountsButton').focus();document.getElementById('onlineAccountsButton').click();true`);
     await waitFor(() => evaluate(`document.getElementById('onlineAccountsDialog').open && document.getElementById('account-yandex-state').textContent==='Пока не подключён'`), 'account guide and saved-state status');
     await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -220,7 +259,7 @@ async function main() {
       window.soundMixer.setMusicVolume(.53);window.electronAPI.windowControl('close')`);
     await waitFor(async () => closeState, 'settings flushed on native close', 10000);
     assert.equal(closeState.musicVolume, .53);
-    console.log(`Native packaged smoke passed: ${process.platform}/${process.arch}; startup, phone control and lazy pads, settings navigation, both decks, transferred audio, trimmed loops, analysis settings, cues, Unicode paths, pads, restart, save on close`);
+    console.log(`Native packaged smoke passed: ${process.platform}/${process.arch}; startup, ${guide.count} topics and ${guide.pictures} screenshots, online cues, phone control and lazy pads, settings navigation, both decks, transferred audio, trimmed loops, analysis settings, cues, Unicode paths, pads, restart, save on close`);
   } catch (error) {
     console.error(logs);
     throw error;

@@ -1,6 +1,6 @@
 {
   "name": "theatre-sound-mixer",
-  "version": "1.9.6",
+  "version": "1.9.7",
   "description": "Professional sound mixer for theatre productions - Concert Audio System (CAS)",
   "desktopName": "concert-audio-system",
   "main": "main.js",
@@ -59,6 +59,7 @@
       "assets/cas-logo-transparent.png",
       "assets/howler.min.js",
       "assets/lucide.min.js",
+      "assets/guide/*.png",
       "assets/fontawesome/**/*",
       "online-music.js",
       "music-requests-client.js",

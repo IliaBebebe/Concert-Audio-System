@@ -10,7 +10,8 @@ const { CASOnlinePanel } = require('../online-ui');
 test('a delayed saved library response cannot overwrite a newer search or clear its busy state', async t => {
   const oldDocument = global.document;
   const button = { disabled: false }, query = { value: 'new' };
-  global.document = { getElementById: id => id === 'onlineSearchButton' ? button : query };
+  const inputs = { onlineSearchButton: button, onlineQuery: query, onlineLibraryQuery: { value: '' } };
+  global.document = { getElementById: id => inputs[id] };
   t.after(() => { global.document = oldDocument; });
   let libraryReply, searchReply;
   const panel = Object.create(CASOnlinePanel.prototype);
@@ -77,12 +78,16 @@ test('a failed provider preserves results from the others, with their source and
   const { service } = await fixture(t, async (_binary, _args, { source }) => {
     if (source === 'youtube') throw new Error('Too many requests');
     return JSON.stringify({ entries: [{ id: '123', title: 'SC', webpage_url: 'https://soundcloud.com/artist/song' }] });
-  }, { request: async () => ({ result: { tracks: { results: [{ id: 123, title: 'YM', artists: [{ name: 'Artist' }], durationMs: 10000 }, { id: 456, available: false }] } } }) });
+  }, { request: async () => ({ result: { tracks: { results: [
+    { id: 123, title: 'YM', version: 'Remix', artists: [{ name: 'Artist' }], durationMs: 10000 },
+    { id: 456, available: false }
+  ] } } }) });
   const result = await service.search({ query: 'song', source: 'all' });
   assert.deepEqual(result.tracks.map(track => track.onlineId), ['soundcloud-123', 'yandexmusic-123']);
   assert.equal(result.warnings.length, 1);
   assert.equal(result.warnings[0].source, 'youtube');
   assert.equal(result.tracks[1].artist, 'Artist');
+  assert.equal(result.tracks[1].title, 'YM (Remix)');
 });
 
 test('a newer search aborts the old processes without overwriting the new results', async t => {
@@ -338,4 +343,75 @@ test('online insertion targets captured deck, rejects replaced playlist and supe
   const play = mixer.captureOnlineTarget('A', true);
   mixer.captureOnlineTarget('A', true);
   assert.equal(mixer.insertOnlineTrack(track, play, true), false);
+});
+
+test('a launch during an active crossfade cannot silently modify the deck', () => {
+  const mixer = mixerFixture();
+  const target = mixer.captureOnlineTarget('A', true);
+  mixer.isCrossfading = true;
+  assert.equal(mixer.insertOnlineTrack({ path: '/new.m4a' }, target, true), false);
+  assert.equal(mixer.decks.A.tracks.length, 0);
+});
+
+test('cached playback bypasses a stalled download and later downloads remain serial', async t => {
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const calls = [];
+  const { service, root } = await fixture(t, async (_binary, args) => {
+    calls.push(args.at(-1));
+    started.resolve();
+    await release.promise;
+    throw new Error('test end');
+  });
+  const id = '01234567890';
+  await fs.writeFile(path.join(root, id + '.json'), JSON.stringify({ duration: 90 }));
+  await fs.writeFile(path.join(root, id + '.m4a'), Buffer.alloc(64));
+  const first = assert.rejects(service.prepare('aqz-KE-bpKQ'), /test end/);
+  await started.promise;
+  const cached = service.prepare(id);
+  let timer;
+  try {
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Cached track blocked by download')), 3000);
+    });
+    assert.equal((await Promise.race([cached, timeout])).onlineId, id);
+    const second = assert.rejects(service.prepare('YE7VzlLtp-4'), /test end/);
+    await service.list();
+    assert.equal(calls.length, 1);
+    release.resolve();
+    await second;
+    assert.equal(calls.length, 2);
+  } finally {
+    clearTimeout(timer);
+    release.resolve();
+    await first;
+  }
+});
+
+test('cancelling while queued releases the ID before an unrelated download finishes', async t => {
+  let unblock;
+  const gate = new Promise(resolve => { unblock = resolve; });
+  const { service } = await fixture(t, async () => { await gate; throw new Error('test end'); });
+  const running = assert.rejects(service.prepare('aqz-KE-bpKQ'), /test end/);
+  const queued = service.prepare('YE7VzlLtp-4');
+  service.cancel('YE7VzlLtp-4');
+  assert.equal(service.tasks.has('YE7VzlLtp-4'), false);
+  const cancelled = assert.rejects(queued, /отменена/);
+  const replacement = assert.rejects(service.prepare('YE7VzlLtp-4'), /test end/);
+  unblock();
+  await Promise.all([cancelled, running, replacement]);
+  assert.equal(service.tasks.size, 0);
+});
+
+test('search marks reusable files as saved and still offers to download incomplete versions', async t => {
+  const { service, root } = await fixture(t, async () => JSON.stringify({
+    entries: [{ id: '01234567890', title: 'Complete', duration: 90 }, { id: '98765432109', title: 'Short', duration: 90 }]
+  }));
+  for (const [id, duration] of [['01234567890', 90], ['98765432109', 30]]) {
+    await fs.writeFile(path.join(root, id + '.json'), JSON.stringify({ duration }));
+    await fs.writeFile(path.join(root, id + '.m4a'), Buffer.alloc(64));
+  }
+  const { tracks } = await service.search({ query: 'demo', source: 'youtube' });
+  assert.equal(tracks[0].path, path.join(await fs.realpath(root), '01234567890.m4a'));
+  assert.equal(tracks[1].path, undefined);
 });

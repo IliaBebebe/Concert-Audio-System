@@ -33,7 +33,7 @@
                 <button type="button" class="cas-menu-trigger" id="menuTriggerFile" role="menuitem" aria-haspopup="true" aria-expanded="false">Файл</button>
                 <div class="cas-menu-dropdown" id="menuDropdownFile" role="menu" aria-labelledby="menuTriggerFile" hidden>
                     <button type="button" class="cas-menu-action" data-action="open-folder" role="menuitem">
-                        <span class="menu-action-label"><i class="fas fa-folder-open" aria-hidden="true"></i> Загрузить плейлист...</span>
+                        <span class="menu-action-label"><i class="fas fa-folder-open" aria-hidden="true"></i> Выбрать папку с музыкой…</span>
                         <kbd>Ctrl+O</kbd>
                     </button>
                     <button type="button" class="cas-menu-action" data-action="load-track-a" role="menuitem">
@@ -125,6 +125,9 @@
             <div class="cas-menu-item" role="none">
                 <button type="button" class="cas-menu-trigger" id="menuTriggerSettings" role="menuitem" aria-haspopup="true" aria-expanded="false">Настройки</button>
                 <div class="cas-menu-dropdown" id="menuDropdownSettings" role="menu" aria-labelledby="menuTriggerSettings" hidden>
+                    <button type="button" class="cas-menu-action" data-action="open-guide" role="menuitem">
+                        <span class="menu-action-label"><i class="fas fa-book-open" aria-hidden="true"></i> Инструкция по CAS</span>
+                    </button>
                     <button type="button" class="cas-menu-action" data-action="open-settings" role="menuitem">
                         <span class="menu-action-label"><i class="fas fa-sliders-h" aria-hidden="true"></i> Параметры звука и системы...</span>
                         <kbd>Ctrl+,</kbd>
@@ -142,6 +145,9 @@
             <div class="cas-menu-item" role="none">
                 <button type="button" class="cas-menu-trigger" id="menuTriggerHelp" role="menuitem" aria-haspopup="true" aria-expanded="false">Справка</button>
                 <div class="cas-menu-dropdown" id="menuDropdownHelp" role="menu" aria-labelledby="menuTriggerHelp" hidden>
+                    <button type="button" class="cas-menu-action" data-action="open-guide" role="menuitem">
+                        <span class="menu-action-label"><i class="fas fa-book-open" aria-hidden="true"></i> Инструкция по CAS</span>
+                    </button>
                     <button type="button" class="cas-menu-action" data-action="open-help" role="menuitem">
                         <span class="menu-action-label"><i class="fas fa-keyboard" aria-hidden="true"></i> Горячие клавиши</span>
                     </button>
@@ -239,24 +245,24 @@
                     </div>
                     <div class="active-deck-status"><span>Загружать в</span><span class="active-deck-badge" id="activeDeckBadge">ДЕКА A</span></div>
                 </div>
+                <div class="deck-browser">
                 <details class="online-music" id="onlineMusicPanel">
                     <summary>
                         <svg class="online-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
                         <span>Музыка онлайн</span>
-                        <span class="online-summary-state" id="onlineSummaryState">3 источника</span>
+                        <span class="online-summary-state" id="onlineSummaryState">Поиск и загрузка</span>
                     </summary>
                     <div class="online-body">
                         <div class="online-navigation" role="group" aria-label="Раздел музыки">
                             <button type="button" class="online-nav-btn" id="onlineBrowseButton" aria-pressed="true">Поиск</button>
                             <button type="button" class="online-nav-btn" id="onlineSavedButton" aria-pressed="false">Сохранённые</button>
-                            <button type="button" class="online-nav-btn" id="onlineAccountsButton">Аккаунты</button>
-                            <button type="button" class="online-folder-btn" id="onlineFolderButton" title="Открыть папку сохранённой музыки" aria-label="Открыть папку сохранённой музыки"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v1M3 7h17a1 1 0 0 1 1 1l-2 11H3a1 1 0 0 1-1-1Z"/></svg></button>
+                            <button type="button" class="online-nav-btn" id="onlineAccountsButton" aria-haspopup="dialog"><i data-lucide="user-round" aria-hidden="true"></i>Аккаунты</button>
+                            <button type="button" class="online-nav-btn online-help" data-guide="download" aria-haspopup="dialog" title="Как скачать музыку" aria-label="Как скачать музыку"><i data-lucide="circle-help" aria-hidden="true"></i><span>Как скачать</span></button>
                         </div>
                         <div id="onlineSearchControls">
                             <form id="onlineSearchForm" class="online-search-form">
-                                <label for="onlineQuery">Трек или ссылка</label>
                                 <div class="online-query-row">
-                                    <input type="search" id="onlineQuery" maxlength="300" placeholder="Название, исполнитель или ссылка" aria-describedby="onlineSourceHint" autocomplete="off" spellcheck="false" required>
+                                    <input type="search" id="onlineQuery" maxlength="300" placeholder="Название, исполнитель или ссылка" aria-label="Название, исполнитель или ссылка на трек" autocomplete="off" spellcheck="false" required>
                                     <button type="submit" class="online-btn online-primary" id="onlineSearchButton">Найти</button>
                                 </div>
                             </form>
@@ -265,19 +271,25 @@
                                 <button type="button" class="online-source" data-online-source="soundcloud" aria-pressed="false"><span class="online-source-dot" aria-hidden="true"></span>SoundCloud</button>
                                 <button type="button" class="online-source" data-online-source="yandex" aria-pressed="false"><span class="online-source-dot" aria-hidden="true"></span>Яндекс Музыка</button>
                                 <button type="button" class="online-source" data-online-source="youtube" aria-pressed="false"><span class="online-source-dot" aria-hidden="true"></span>YouTube</button>
+                                <span class="online-limit">До 30 мин</span>
                             </div>
-                            <p class="online-source-hint" id="onlineSourceHint">Поиск в трёх источниках. Источник ссылки определяется автоматически.</p>
                         </div>
-                        <div class="online-toolbar">
-                            <label for="onlineTargetDeck">Добавлять в</label>
-                            <select id="onlineTargetDeck"><option value="A">Деку A</option><option value="B">Деку B</option></select>
-                            <span class="online-limit">До 30 минут</span>
+                        <div id="onlineLibraryControls" class="online-query-row" hidden>
+                            <input type="search" id="onlineLibraryQuery" placeholder="Найти в сохранённых" aria-label="Найти в сохранённых" autocomplete="off" spellcheck="false">
+                            <button type="button" class="online-btn" id="onlineFolderButton" title="Открыть папку сохранённой музыки"><i data-lucide="folder-open" aria-hidden="true"></i>Папка</button>
                         </div>
-                        <p class="online-status" id="onlineStatus" role="status" aria-atomic="true">Найдите трек или откройте сохранённые записи.</p>
-                        <p class="online-warnings" id="onlineWarnings" hidden></p>
-                        <ul class="online-jobs" id="onlineJobs" aria-label="Подготовка треков" hidden></ul>
+                        <div class="online-toolbar" id="onlineToolbar" hidden>
+                            <span id="onlineCount" role="status"></span>
+                            <label for="onlineTargetDeck">Дека</label>
+                            <select id="onlineTargetDeck"><option value="A">A</option><option value="B">B</option></select>
+                        </div>
+                        <p class="online-status" id="onlineStatus" role="status" aria-atomic="true"></p>
+                        <details class="online-warnings" id="onlineWarnings" hidden>
+                            <summary id="onlineWarningTitle"></summary>
+                            <p id="onlineWarningDetails"></p>
+                        </details>
+                        <ul class="online-jobs" id="onlineJobs" aria-label="Загрузки" hidden></ul>
                         <ul class="online-results" id="onlineResults" aria-label="Результаты поиска"></ul>
-                        <p class="online-note">Подготовленные треки остаются в CAS и доступны без сети. Используйте записи, которые разрешено скачивать и воспроизводить.</p>
                     </div>
                 </details>
                 <div class="decks-container" id="decksContainer">
@@ -317,6 +329,7 @@
                         </div>
                         <div class="tracks-container" id="tracksContainerB" role="group" aria-label="Треки деки B"></div>
                     </div>
+                </div>
                 </div>
                 <div class="player-controls">
                     <button class="control-btn" id="prevTrack" aria-label="Предыдущий трек"><svg class="lucide lucide-skip-back" data-lucide="skip-back" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" x2="5" y1="19" y2="5"/></svg></button>
@@ -459,9 +472,9 @@
                         <select id="requestsTargetDeck"><option value="A">A</option><option value="B">B</option></select>
                     </label>
                 </div>
+                <p id="requestsInboxMessage" class="requests-feedback" role="status"></p>
                 <p id="requestsInboxEmpty" class="requests-muted">Новых заявок пока нет</p>
                 <ul id="requestsInboxList" class="requests-inbox-list" aria-label="Входящие заявки"></ul>
-                <p id="requestsInboxMessage" class="requests-feedback" role="status"></p>
             </section>
 
             <!-- Таймер обратного отсчета -->
@@ -469,7 +482,7 @@
                 <h3><i class="fas fa-clock"></i> Таймер</h3>
                 <div class="countdown-display" id="countdownDisplay" aria-live="off">00:00</div>
                 <div class="countdown-controls">
-                    <input type="number" class="countdown-input" id="countdownMinutes" min="0" max="59" value="0" placeholder="М" aria-label="Минуты">
+                    <input type="number" class="countdown-input" id="countdownMinutes" min="0" max="999" value="0" placeholder="М" aria-label="Минуты">
                     <span>:</span>
                     <input type="number" class="countdown-input" id="countdownSeconds" min="0" max="59" value="0" placeholder="С" aria-label="Секунды">
                     <button class="countdown-btn" id="countdownStart" aria-label="Запустить таймер"><svg class="lucide lucide-play" data-lucide="play" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg></button>
@@ -488,7 +501,7 @@
                 <div><i class="fas fa-key"></i> ↑ ↓ - громкость музыки</div>
                 <div><i class="fas fa-key"></i> Shift+↑↓ - громкость эффектов</div>
                 <div><i class="fas fa-key"></i> Колесико мыши - громкость</div>
-                <div><i class="fas fa-key"></i> 1-12 - звуковые пады</div>
+                <div><i class="fas fa-key"></i> 1–9, 0, −, = — пэды 1–12</div>
                 <div><i class="fas fa-key"></i> M - mute (паника)</div>
             </details>
         </div>
@@ -500,8 +513,11 @@
             <header class="settings-header">
                 <div class="settings-title-group">
                     <h2><i data-lucide="sliders-horizontal" aria-hidden="true"></i> Настройки Concert Audio System</h2>
-                    <p class="settings-subtitle">Автообрезка тишины, стабилизация громкости и конфигурация звука</p>
+                    <p class="settings-subtitle">Заявки гостей, звук и библиотека</p>
                 </div>
+                <button type="button" class="toolbar-button settings-guide-btn" data-guide="start" aria-haspopup="dialog">
+                    <i data-lucide="book-open" aria-hidden="true"></i> Инструкция по CAS
+                </button>
                 <button type="button" class="toolbar-button settings-back-btn" id="closeSettingsBtn">
                     <i data-lucide="arrow-left" aria-hidden="true"></i> К декам
                 </button>
@@ -521,6 +537,7 @@
                         </label>
                     </div>
                     <div class="settings-card-content requests-settings-content">
+                        <button type="button" class="guide-link" data-guide="requests" aria-haspopup="dialog">Как настроить приём заявок</button>
                         <div id="requestsSettingsBody" class="requests-stack" hidden>
                             <div class="requests-event-status">
                                 <strong id="requestsEventName" hidden></strong>
@@ -579,38 +596,6 @@
                             </div>
                         </div>
                         <p id="requestsSettingsMessage" class="requests-feedback" role="status"></p>
-                        <details class="requests-instructions">
-                            <summary>
-                                <i data-lucide="chevron-right" aria-hidden="true"></i>
-                                <span>Инструкция для оператора</span>
-                            </summary>
-                            <ol>
-                                <li>
-                                    <strong>Создайте мероприятие</strong>
-                                    <p>Включите заявки, укажите название дискотеки и задайте лимит на гостя. CAS подключится к сайту автоматически.</p>
-                                </li>
-                                <li>
-                                    <strong>Настройте доступ гостей</strong>
-                                    <p>В «Управлении кодами» выпустите и распечатайте карточки на одну или две песни. Выдавайте по одной в руки. Лимит по браузеру действует на профиль гостя. Лимит по IP общий для гостей с одним внешним адресом.</p>
-                                </li>
-                                <li>
-                                    <strong>Откройте приём и покажите QR</strong>
-                                    <p>Гости могут ввести любой трек. На репетиции проверьте отправку и позицию заявки с телефона. В этих настройках можно скрыть текущий трек на сайте.</p>
-                                </li>
-                                <li>
-                                    <strong>Разбирайте входящие</strong>
-                                    <p>В блоке «Заявки» под микшером выберите деку. Галочка найдёт запись и добавит её в очередь. Крестик отклонит заявку.</p>
-                                </li>
-                                <li>
-                                    <strong>Восстановите приём после сбоя</strong>
-                                    <p>При потере связи сайт приостановит приём. Подключите сохранённое мероприятие, дождитесь синхронизации и откройте приём. Потерянный гостевой код можно перевыпустить с прежним остатком.</p>
-                                </li>
-                                <li>
-                                    <strong>Завершите мероприятие</strong>
-                                    <p>Поставьте приём на паузу, разберите остаток и завершите мероприятие. Для следующего вечера создайте новое.</p>
-                                </li>
-                            </ol>
-                        </details>
                     </div>
                 </section>
                 <!-- Секция 1: Обрезка тишины -->
@@ -624,15 +609,15 @@
                                     <i data-lucide="circle-help" aria-hidden="true"></i>
                                     <span class="settings-tooltip">
                                         <strong class="settings-tooltip-title">Обрезка цифровой тишины</strong>
-                                        <span class="settings-tooltip-desc">На лету пропускает мёртвые паузы в начале и конце треков для мгновенного звучания. Если в треке нет тишины, он звучит строго с 0:00.</span>
+                                        <span class="settings-tooltip-desc">CAS ищет тишину по уровню сигнала. В первый раз анализ может занять несколько секунд.</span>
                                         <span class="settings-tooltip-badge"><i data-lucide="shield-check" aria-hidden="true"></i> Исходные файлы на диске не изменяются</span>
                                     </span>
                                 </span>
                             </div>
-                            <p>Пропускает мёртвые цифровые паузы в начале и конце треков для мгновенного старта фонограммы и чистого перехода без задержек.</p>
+                            <p>Пропускает паузы в начале и конце записи, сохраняя исходный файл.</p>
                         </div>
                         <label class="macos-switch" title="Включить / выключить автообрезку тишины">
-                            <input type="checkbox" id="settingTrimSilenceEnabled">
+                            <input type="checkbox" id="settingTrimSilenceEnabled" aria-label="Автоматическая обрезка тишины" role="switch">
                             <span class="macos-switch-track"></span>
                         </label>
                     </div>
@@ -684,12 +669,12 @@
                             <div class="setting-info">
                                 <div class="setting-title-row">
                                     <label for="settingTrimSilenceThreshold"><strong>Порог тишины</strong></label>
-                                    <span class="badge-tag">−48 dBFS оптимально</span>
+                                    <span class="badge-tag">По умолчанию −48 dBFS</span>
                                     <span class="settings-help-tip" tabindex="0" role="button" aria-label="Справка: Порог тишины">
                                         <i data-lucide="circle-help" aria-hidden="true"></i>
                                         <span class="settings-tooltip">
                                             <strong class="settings-tooltip-title">Амплитудный порог тишины</strong>
-                                            <span class="settings-tooltip-desc">Уровень в dBFS, ниже которого сигнал считается тишиной. Значение −48 dB надёжно отсекает цифровой шум, не съедая тихие акустические звуки.</span>
+                                            <span class="settings-tooltip-desc">Если обрезается тихое вступление, сдвиньте порог ближе к −60 dBFS.</span>
                                             <span class="settings-tooltip-tip"><i data-lucide="sliders" aria-hidden="true"></i> Диапазон от −60 dB до −30 dB</span>
                                         </span>
                                     </span>
@@ -705,7 +690,7 @@
                         <div class="setting-row slider-row">
                             <div class="setting-info">
                                 <div class="setting-title-row">
-                                    <label for="settingTrimSilencePadding"><strong>Защитный запас (Safety Margin)</strong></label>
+                                    <label for="settingTrimSilencePadding"><strong>Защитный запас</strong></label>
                                     <span class="settings-help-tip" tabindex="0" role="button" aria-label="Справка: Защитный запас">
                                         <i data-lucide="circle-help" aria-hidden="true"></i>
                                         <span class="settings-tooltip">
@@ -715,7 +700,7 @@
                                         </span>
                                     </span>
                                 </div>
-                                <span>Гарантирует сохранность мягкой атаки инструментов, дыхания и естественных хвостов реверберации</span>
+                                <span>Оставляет немного времени перед первым звуком и после последнего</span>
                             </div>
                             <div class="setting-control-group">
                                 <input type="range" id="settingTrimSilencePadding" min="20" max="250" step="10" value="80" aria-label="Защитный запас в миллисекундах">
@@ -735,16 +720,16 @@
                                 <span class="settings-help-tip" tabindex="0" role="button" aria-label="Справка: Стабилизация и нормализация громкости">
                                     <i data-lucide="circle-help" aria-hidden="true"></i>
                                     <span class="settings-tooltip">
-                                        <strong class="settings-tooltip-title">Динамическая обработка зала</strong>
-                                        <span class="settings-tooltip-desc">Аппаратный компрессор Web Audio в реальном времени. Сглаживает перепады громкости и защищает акустику и уши зрителей от перегрузок.</span>
+                                        <strong class="settings-tooltip-title">Компрессия громких фрагментов</strong>
+                                        <span class="settings-tooltip-desc">Компрессор ослабляет громкие участки музыки. Перед выступлением проверьте итоговый уровень в микшере.</span>
                                         <span class="settings-tooltip-badge"><i data-lucide="shield-check" aria-hidden="true"></i> Файлы на диске не перезаписываются</span>
                                     </span>
                                 </span>
                             </div>
-                            <p>Аппаратный компрессор Web Audio динамического диапазона сглаживает резкие перепады громкости и защищает акустику зала от перегрузок.</p>
+                            <p>Сглаживает перепады громкости музыки в деках.</p>
                         </div>
                         <label class="macos-switch" title="Включить / выключить стабилизацию громкости">
-                            <input type="checkbox" id="settingVolumeStabilizationEnabled">
+                            <input type="checkbox" id="settingVolumeStabilizationEnabled" aria-label="Стабилизация и нормализация громкости" role="switch">
                             <span class="macos-switch-track"></span>
                         </label>
                     </div>
@@ -762,29 +747,29 @@
                                         </span>
                                     </span>
                                 </div>
-                                <span>Характер обработки динамического диапазона спектакля</span>
+                                <span>Насколько сильно приглушать громкие фрагменты</span>
                             </div>
                             <select id="settingVolumeStabilizationMode" class="macos-select" aria-label="Режим компрессора">
-                                <option value="theatre" selected>Театральный (Мягкий) — сохраняет драматургию</option>
-                                <option value="balanced">Сбалансированный — стандартный сценический</option>
-                                <option value="aggressive">Плотный — высокая компрессия</option>
+                                <option value="theatre" selected>Театральный · мягкий</option>
+                                <option value="balanced">Сбалансированный</option>
+                                <option value="aggressive">Плотный · сильный</option>
                             </select>
                         </div>
 
                         <div class="setting-row">
                             <div class="setting-info">
                                 <div class="setting-title-row">
-                                    <label for="settingVolumeNormalizationEnabled"><strong>Автовыравнивание фонограмм (Normalizer)</strong></label>
+                                    <label for="settingVolumeNormalizationEnabled"><strong>Автовыравнивание фонограмм</strong></label>
                                     <span class="settings-help-tip" tabindex="0" role="button" aria-label="Справка: Автовыравнивание фонограмм">
                                         <i data-lucide="circle-help" aria-hidden="true"></i>
                                         <span class="settings-tooltip">
                                             <strong class="settings-tooltip-title">Автоматический нормализатор</strong>
-                                            <span class="settings-tooltip-desc">Анализирует воспринимаемую громкость трека и плавно подтягивает тихо записанные фонограммы к целевому уровню без вмешательства звукорежиссёра.</span>
+                                            <span class="settings-tooltip-desc">CAS измеряет пиковый уровень и корректирует усиление трека. У записей с одинаковыми пиками громкость на слух может различаться.</span>
                                             <span class="settings-tooltip-badge"><i data-lucide="shield-check" aria-hidden="true"></i> Исходные файлы остаются нетронутыми</span>
                                         </span>
                                     </span>
                                 </div>
-                                <span>Подтягивает тихо записанные фонограммы к единому целевому уровню</span>
+                                <span>Усиливает тихие записи и ослабляет громкие по уровню пиков</span>
                             </div>
                             <label class="macos-switch">
                                 <input type="checkbox" id="settingVolumeNormalizationEnabled">
@@ -799,17 +784,17 @@
                                     <span class="settings-help-tip" tabindex="0" role="button" aria-label="Справка: Целевой уровень громкости">
                                         <i data-lucide="circle-help" aria-hidden="true"></i>
                                         <span class="settings-tooltip">
-                                            <strong class="settings-tooltip-title">Стандарты громкости</strong>
-                                            <span class="settings-tooltip-desc">−14 dBFS — театральный стандарт для живых постановок.<br>−18 dBFS — академическая музыка и широкий диапазон.<br>−10 dBFS — громкий эстрадный и танцевальный формат.</span>
+                                            <strong class="settings-tooltip-title">Целевой уровень</strong>
+                                            <span class="settings-tooltip-desc">Чем ближе значение к нулю, тем выше целевой пик. Диапазон коррекции ограничен, поэтому итоговые пики могут отличаться.</span>
                                         </span>
                                     </span>
                                 </div>
-                                <span>Стандарт громкости для автоматического выравнивания</span>
+                                <span>Используется при включённом автовыравнивании</span>
                             </div>
                             <select id="settingVolumeTargetLevel" class="macos-select" aria-label="Целевой уровень громкости">
-                                <option value="-14" selected>-14 dBFS (Театральный стандарт)</option>
-                                <option value="-18">-18 dBFS (Широкий динамический диапазон)</option>
-                                <option value="-10">-10 dBFS (Эстрадный уровень)</option>
+                                <option value="-14" selected>−14 dBFS · по умолчанию</option>
+                                <option value="-18">−18 dBFS · тише</option>
+                                <option value="-10">−10 dBFS · громче</option>
                             </select>
                         </div>
                     </div>
@@ -821,7 +806,7 @@
                         <div class="settings-card-icon"><i data-lucide="folder" aria-hidden="true"></i></div>
                         <div class="settings-card-title-text">
                             <h3>Хранилище и библиотека</h3>
-                            <p>Управление папкой с музыкой, кэшем анализа и горячими клавишами.</p>
+                            <p>Папка с музыкой и кэш анализа треков.</p>
                         </div>
                     </div>
                     <div class="settings-card-content">
@@ -888,15 +873,15 @@
 
     <dialog id="onlineAccountsDialog" class="workspace-dialog online-accounts-dialog" aria-labelledby="onlineAccountsTitle">
         <div class="accounts-heading">
-            <div><h2 id="onlineAccountsTitle">Подключение музыки</h2>
-            <p>Войдите один раз. CAS сохранит подключение для следующих запусков.</p></div>
-            <form method="dialog"><button type="submit" class="account-text-button">Закрыть</button></form>
+            <div><h2 id="onlineAccountsTitle">Аккаунты</h2>
+            <p>Подключите сервис, если для полной записи нужен вход.</p></div>
+            <form method="dialog"><button type="submit" class="toolbar-button icon-button" aria-label="Закрыть"><i data-lucide="x" aria-hidden="true"></i></button></form>
         </div>
         <div class="accounts-services">
             <section class="account-service" aria-labelledby="accountYandexTitle">
                 <div class="account-description">
-                    <h3 id="accountYandexTitle">Яндекс Музыка <span>Вход по коду</span></h3>
-                    <p>Откроется Яндекс в браузере. Скопируйте код из CAS, вставьте на странице и подтвердите вход. CAS завершит подключение сам.</p>
+                    <h3 id="accountYandexTitle">Яндекс Музыка</h3>
+                    <p>Введите код из CAS на странице Яндекса.</p>
                     <span class="account-state" id="account-yandex-state">Проверяем подключение…</span>
                 </div>
                 <div class="account-actions">
@@ -907,8 +892,7 @@
             </section>
             <section class="account-service" aria-labelledby="accountYoutubeTitle">
                 <div class="account-description">
-                    <h3 id="accountYoutubeTitle">YouTube <span>Вход из браузера</span></h3>
-                    <p>Войдите в YouTube, сохраните файл входа через расширение браузера и выберите его здесь. Как получить файл — ниже.</p>
+                    <h3 id="accountYoutubeTitle">YouTube</h3>
                     <span class="account-state" id="account-youtube-state">Проверяем подключение…</span>
                 </div>
                 <div class="account-actions">
@@ -919,8 +903,7 @@
             </section>
             <section class="account-service" aria-labelledby="accountSoundcloudTitle">
                 <div class="account-description">
-                    <h3 id="accountSoundcloudTitle">SoundCloud <span>Вход из браузера</span></h3>
-                    <p>Подключается так же, как YouTube. Для записи с платным доступом нужен аккаунт с доступом к полной версии.</p>
+                    <h3 id="accountSoundcloudTitle">SoundCloud</h3>
                     <span class="account-state" id="account-soundcloud-state">Проверяем подключение…</span>
                 </div>
                 <div class="account-actions">
@@ -930,21 +913,43 @@
                 </div>
             </section>
         </div>
-        <details class="accounts-instructions" open>
+        <p id="onlineAccountsStatus" class="accounts-status" role="status" aria-atomic="true"></p>
+        <details class="accounts-instructions">
             <summary>Как получить файл входа для YouTube и SoundCloud</summary>
             <ol>
                 <li>Установите расширение для своего браузера: <button type="button" class="account-text-button" id="account-help-chrome">Chrome / Edge</button> или <button type="button" class="account-text-button" id="account-help-firefox">Firefox</button>. Оно сохраняет cookies — данные уже выполненного входа.</li>
                 <li>Откройте нужный сервис и войдите в аккаунт. В расширении экспортируйте cookies <strong>текущего сайта</strong> в формате <strong>Netscape</strong>.</li>
                 <li>В CAS нажмите <strong>«Выбрать cookies.txt»</strong> рядом с этим сервисом. Выберите скачанный файл — подключение сохранится.</li>
             </ol>
-            <p>Если YouTube снова просит войти, обновите файл. Не передавайте его другим людям: он даёт доступ к аккаунту. После подключения исходный файл можно удалить.</p>
+            <p>После подключения исходный файл можно удалить. Если сервис снова просит войти, экспортируйте новый файл и нажмите «Заменить файл».</p>
         </details>
-        <p class="accounts-privacy">Пароли вводятся только на сайтах сервисов. CAS хранит данные входа локально в зашифрованном виде. Доступ к записям зависит от подписки, региона и сети.</p>
-        <p id="onlineAccountsStatus" class="accounts-status" role="status" aria-atomic="true"></p>
+        <p class="accounts-privacy">Файл cookies даёт доступ к аккаунту. Не передавайте его другим людям.</p>
         <form method="dialog" class="accounts-footer">
-            <button type="button" class="account-text-button" id="account-help-guide">Полная инструкция и ответы на вопросы</button>
+            <button type="button" class="guide-link" data-guide="accounts" aria-haspopup="dialog">Инструкция по подключению</button>
             <button type="submit" class="online-btn">Готово</button>
         </form>
+    </dialog>
+
+    <dialog id="guideDialog" class="workspace-dialog guide-dialog" aria-labelledby="guideTitle">
+        <header class="guide-header">
+            <h2 id="guideTitle"><i data-lucide="book-open" aria-hidden="true"></i>Инструкция по CAS</h2>
+            <form method="dialog"><button type="submit" class="toolbar-button icon-button" aria-label="Закрыть инструкцию"><i data-lucide="x" aria-hidden="true"></i></button></form>
+        </header>
+        <div class="guide-layout">
+            <nav aria-label="Темы инструкции">
+                <input type="search" id="guideSearch" placeholder="Найти в инструкции" aria-label="Найти в инструкции" autocomplete="off" autofocus>
+                <div id="guideTopics"></div>
+            </nav>
+            <p id="guideNoMatch" role="status" hidden>Такой темы нет. Попробуйте «скачать», «заявки» или «пульт».</p>
+            <article id="guideArticle" tabindex="0" aria-labelledby="guideHeading"></article>
+        </div>
+    </dialog>
+    <dialog id="guideZoom" class="workspace-dialog guide-zoom" aria-labelledby="guideCaption">
+        <header class="guide-header">
+            <h2 id="guideCaption"></h2>
+            <form method="dialog"><button type="submit" class="toolbar-button icon-button" aria-label="Закрыть снимок"><i data-lucide="x" aria-hidden="true"></i></button></form>
+        </header>
+        <img id="guideFullImage" alt="">
     </dialog>
 
     <!-- Диалог «О программе» -->
@@ -953,7 +958,7 @@
             <div class="about-dialog-header">
                 <img src="assets/cas-logo-transparent.png" alt="CAS" class="about-logo" draggable="false">
                 <h2 id="aboutDialogTitle">Concert Audio System</h2>
-                <span class="about-version">Версия 1.9.6</span>
+                <span class="about-version">Версия 1.9.7</span>
             </div>
             <p class="about-desc">Профессиональный звуковой микшер для театральных постановок и концертов.</p>
             <div class="about-meta">
@@ -1022,14 +1027,15 @@
                 </div>
                 <div class="remote-toggle-container">
                     <label class="remote-toggle-switch" title="Включить или выключить локальный сервер">
-                        <input type="checkbox" id="remoteServerToggle">
+                        <input type="checkbox" id="remoteServerToggle" role="switch" aria-label="Мобильный пульт">
                         <span class="remote-toggle-track"></span>
                     </label>
                     <span id="remoteServerToggleStatus" class="remote-toggle-text">ВЫКЛ</span>
                 </div>
             </div>
 
-            <div id="remoteServerActiveSection" class="remote-server-active-section">
+            <p id="remoteToggleError" role="alert"></p>
+            <div id="remoteServerActiveSection" class="remote-server-active-section" hidden>
                 <div class="remote-connect-columns">
                     <div class="remote-qr-column">
                         <div id="remoteQrBox" class="remote-qr-box" title="Наведите камеру смартфона для мгновенного входа">
@@ -1071,12 +1077,13 @@
 
             <div id="remoteServerDisabledSection" class="remote-server-disabled-section" hidden>
                 <div class="remote-disabled-placeholder">
-                    <i class="fas fa-power-off" aria-hidden="true"></i>
-                    <p>Сервер пульта выключен. Переведите переключатель вверху во включенное положение для подключения.</p>
+                    <strong>Подключение телефона</strong>
+                    <p>Включите пульт вверху справа. Подключите телефон к той же сети и отсканируйте QR-код. Если появится запрос, введите PIN.</p>
                 </div>
             </div>
 
             <div class="workspace-dialog-actions">
+                <button type="button" class="guide-link" data-guide="remote" aria-haspopup="dialog">Как подключить телефон</button>
                 <button type="button" class="toolbar-button" id="closeRemoteDialogBtn">Закрыть</button>
             </div>
         </div>
@@ -1102,6 +1109,7 @@
     <script src="renderer/pads.js"></script>
     <script src="renderer/storage.js"></script>
     <script src="renderer/music-requests.js"></script>
+    <script src="renderer/guide.js"></script>
     <script src="renderer/app.js"></script>
     <script src="renderer.js"></script>
 </body>

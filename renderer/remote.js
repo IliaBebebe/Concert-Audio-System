@@ -83,15 +83,22 @@ class CASRemoteController {
             toggle.addEventListener('change', async (e) => {
                 const desired = e.target.checked;
                 const api = typeof window !== 'undefined' ? window.electronAPI : null;
+                const message = document.getElementById('remoteToggleError');
+                if (message) message.textContent = '';
+                toggle.disabled = true;
                 try {
                     const res = await api?.toggleRemoteServer?.(desired);
-                    if (res && res.status) {
-                        this.app.updateRemoteDialogUI(res.status);
-                        this.app.broadcastRemoteState();
-                    }
-                } catch (err) {
-                    CAS_LOGGER?.error?.('Ошибка переключения сервера мобильного пульта:', err);
+                    if (!res?.success || !res.status) throw new Error('Remote server unavailable');
+                    this.app.updateRemoteDialogUI(res.status);
+                    this.app.broadcastRemoteState();
+                } catch {
                     toggle.checked = !desired;
+                    if (message) message.textContent = desired
+                        ? 'Не удалось включить пульт. Проверьте подключение к локальной сети и повторите попытку.'
+                        : 'Не удалось выключить пульт. Проверьте состояние и повторите попытку.';
+                    await this.app.refreshRemoteControlStatus();
+                } finally {
+                    toggle.disabled = false;
                 }
             });
         }

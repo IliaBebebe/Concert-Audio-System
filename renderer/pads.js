@@ -469,7 +469,7 @@ class CASPadsController {
             pad.className = 'sound-pad';
             pad.textContent = this.app.getPadDisplayName(i);
             pad.dataset.index = i;
-            pad.dataset.key = i + 1;
+            pad.dataset.key = '1234567890−='[i];
             pad.setAttribute('aria-label', `Пэд ${i + 1}: ${this.app.getPadLabel(i)}`);
             pad.addEventListener('focus', () => this.app.selectPad(i));
 

@@ -7,6 +7,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function(dependencies) {
 
 
+const { formatTrackCount } = dependencies;
+
 // Local playlists, bounded metadata reads and track metadata editing.
 class CASLibraryController {
     constructor(app) {
@@ -121,6 +123,7 @@ class CASLibraryController {
 
                 if (saveResult.success) {
                     await this.app.loadConfig();
+                    this.app.syncSettingsUI();
                     this.app.resetPlaylistState();
                     this.app.updateStatus(`Папка изменена: ${result.path}`);
                     await this.app.refreshPlaylists();
@@ -240,7 +243,7 @@ class CASLibraryController {
             name.textContent = playlist.name;
             const count = document.createElement('small');
             count.className = 'playlist-track-count';
-            count.textContent = `${playlist.trackCount} треков`;
+            count.textContent = formatTrackCount(playlist.trackCount);
             btn.append(icon, name, count);
             btn.addEventListener('click', () => this.app.loadPlaylist(playlist));
             container.appendChild(btn);
@@ -593,7 +596,8 @@ class CASLibraryController {
     }
 
     applyTrackMetadata(track, result) {
-        const defaultArtist = 'Неизвестный исполнитель';
+        // A saved import already has provider metadata even if its file tags are unreadable.
+        const defaultArtist = (track.onlineId && track.artist) || 'Неизвестный исполнитель';
         if (result?.success && result.data) {
             const artist = result.data.artist
                 ? (Array.isArray(result.data.artist) ? result.data.artist.join(', ') : result.data.artist)
